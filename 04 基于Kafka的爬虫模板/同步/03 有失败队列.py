@@ -29,33 +29,31 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    def handle_message(self, msg):
-        if msg.error():
-            raise KafkaException(msg.error())
-        try:
-            self.process(json.loads(msg.value()))
-        except Exception:
-            logger.exception("任务失败")
-            # 原样转发，等待投递成功后再提交消费位点
-            errors = []
-            self.producer.produce(
-                self.failed_topic,
-                key=msg.key(),
-                value=msg.value(),
-                on_delivery=lambda err, _: errors.append(err),
-            )
-            self.producer.flush()
-            if errors[0]:
-                raise KafkaException(errors[0])
-
     def run(self):
         try:
             self.consumer.subscribe([self.task_topic])
             while True:
                 msg = self.consumer.poll(1)
-                if msg is not None:
-                    self.handle_message(msg)
-                    self.consumer.commit(message=msg, asynchronous=False)
+                if msg is None:
+                    continue
+                if msg.error():
+                    raise KafkaException(msg.error())
+                try:
+                    self.process(json.loads(msg.value()))
+                except Exception:
+                    logger.exception("任务失败")
+                    # 原样转发，等待投递成功后再提交消费位点
+                    errors = []
+                    self.producer.produce(
+                        self.failed_topic,
+                        key=msg.key(),
+                        value=msg.value(),
+                        on_delivery=lambda err, _: errors.append(err),
+                    )
+                    self.producer.flush()
+                    if errors[0]:
+                        raise KafkaException(errors[0])
+                self.consumer.commit(message=msg, asynchronous=False)
         finally:
             self.consumer.close()
 
