@@ -31,3 +31,43 @@ def test_failed_publish_keeps_offset(monkeypatch):
         module.Spider().run()
     consumer.commit.assert_not_called()
     consumer.close.assert_called_once()
+
+
+@pytest.mark.parametrize("path", [p for p in paths(4) if "多线程" in p.name])
+def test_kafka_worker_logs_missing_config(path, monkeypatch):
+    module = load(path)
+    monkeypatch.delenv("KAFKA_BOOTSTRAP_SERVERS")
+    module.Spider.workers = 1
+    logs = []
+    sink = module.logger.add(logs.append, diagnose=False)
+    try:
+        module.main()
+    finally:
+        module.logger.remove(sink)
+    assert "KeyError: 'KAFKA_BOOTSTRAP_SERVERS'" in "".join(logs)
+
+
+@pytest.mark.parametrize("path", [p for p in paths(5) if p.parent.name == "线程"])
+def test_rabbit_worker_logs_ack_failure(path):
+    module = load(path)
+    channel = Mock()
+    channel.basic_ack.side_effect = OSError("ack failed")
+    logs = []
+    sink = module.logger.add(logs.append, level="ERROR", diagnose=False)
+    try:
+        with module.ThreadPoolExecutor(1) as pool:
+            pool.submit(module.Spider().handle, channel, Mock(), None, b"{}")
+    finally:
+        module.logger.remove(sink)
+    assert "OSError: ack failed" in "".join(logs)
+
+
+def test_influx_failure_preserves_task_result_and_error(monkeypatch, capsys):
+    module = load(
+        next(p for p in paths(6) if "InfluxDB" in str(p) and p.name.startswith("03"))
+    )
+    monkeypatch.setattr(module, "write", Mock(side_effect=OSError("offline")))
+    assert module.run_task(lambda: 42) == 42
+    with pytest.raises(ValueError, match="task failed"):
+        module.run_task(Mock(side_effect=ValueError("task failed")))
+    assert "offline" in capsys.readouterr().out

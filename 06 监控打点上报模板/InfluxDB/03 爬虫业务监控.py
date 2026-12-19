@@ -47,7 +47,10 @@ def run_task(task, active=1):
         status = "success" if ok else "failure"
         bucket = "fast" if elapsed < 1 else "slow"
         line = f"spider_tasks,spider=demo,status={status},bucket={bucket} total=1i,success={int(ok)}i,failure={int(not ok)}i,active={active}i,seconds={elapsed} {time.time_ns()}"
-        write([line])
+        try:
+            write([line])
+        except Exception as exc:
+            print(f"监控上报失败: {exc}")
 
 
 def main():

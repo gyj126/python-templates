@@ -20,6 +20,7 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
+    @logger.catch(reraise=True)
     def handle(self, ch, method, properties, body):
         try:
             self.process(json.loads(body))

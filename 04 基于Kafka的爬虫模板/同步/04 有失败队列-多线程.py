@@ -59,6 +59,7 @@ class Spider:
                 self.consumer.commit(message=msg, asynchronous=False)
 
 
+@logger.catch(reraise=True)
 def worker():
     Spider().run()
 
