@@ -22,7 +22,7 @@ def uid():
 
 @pytest.mark.parametrize(
     "path, concurrency",
-    [(p, 1) for p in paths(4)] + [(p, 2) for p in paths(4) if p.parent.name == "异步"],
+    [(p, 1) for p in paths(4)] + [(p, 2) for p in paths(4) if "多协程" in p.name],
 )
 def test_kafka(path, concurrency, monkeypatch):
     module = load(path)
@@ -54,8 +54,8 @@ def test_kafka(path, concurrency, monkeypatch):
 
     async def run(n):
         class TestConsumer(real_consumer):
-            async def commit(self):
-                await super().commit()
+            async def commit(self, **kwargs):
+                await super().commit(**kwargs)
                 if len(seen) == expected_count:
                     raise Done
 
@@ -86,7 +86,7 @@ def test_kafka(path, concurrency, monkeypatch):
     interrupted = []
 
     def consume(n):
-        if path.parent.name == "异步":
+        if "多协程" in path.name:
             asyncio.run(run(n))
         else:
 

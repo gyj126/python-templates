@@ -90,7 +90,7 @@ def test_influx_failure_preserves_task_result_and_error(monkeypatch, capsys):
 @pytest.mark.parametrize("path", paths(4) + paths(5))
 def test_spider_settings(path):
     cls = load(path).Spider
-    if path.parent.name in ("同步", "异步"):
+    if path in paths(4):
         assert cls.group_id == "example_group_id"
     params = inspect.signature(cls.run).parameters
     if inspect.iscoroutinefunction(cls.run):
