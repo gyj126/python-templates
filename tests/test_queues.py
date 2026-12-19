@@ -20,8 +20,11 @@ def uid():
     return "test_" + uuid.uuid4().hex
 
 
-@pytest.mark.parametrize("path", paths(4))
-def test_kafka(path, monkeypatch):
+@pytest.mark.parametrize(
+    "path, thread_count",
+    [(p, 1) for p in paths(4)] + [(p, 2) for p in paths(4) if p.parent.name == "异步"],
+)
+def test_kafka(path, thread_count, monkeypatch):
     module = load(path)
     topic, failed, group = uid(), uid(), uid()
     module.Spider.task_topic = topic
@@ -67,10 +70,7 @@ def test_kafka(path, monkeypatch):
 
         spider.process = async_process
         with pytest.raises(Done):
-            if "多协程" in path.name:
-                await spider.run(thread_count=2)
-            else:
-                await spider.run()
+            await spider.run(thread_count=thread_count)
 
     real_consumer = module.Consumer
     interrupted = []
@@ -83,7 +83,7 @@ def test_kafka(path, monkeypatch):
             class TestConsumer(Consumer):
                 def poll(self, timeout):
                     msg = super().poll(timeout)
-                    if msg is not None and "多线程" in path.name and not interrupted:
+                    if msg is not None and not interrupted:
                         interrupted.append(msg.offset())
                         raise RuntimeError("模拟提交前消费者异常")
                     return msg
@@ -98,11 +98,8 @@ def test_kafka(path, monkeypatch):
             monkeypatch.setattr(module, "Consumer", TestConsumer)
             spider = module.Spider()
             spider.process = process
-            with pytest.raises(Done):
-                if "多线程" in path.name:
-                    spider.execute_task()
-                else:
-                    spider.run()
+            spider.run(thread_count=thread_count)
+            assert n == 0
 
     consume(3)
     if "多线程" in path.name:

@@ -36,15 +36,10 @@ def test_failed_publish_keeps_offset(path, monkeypatch):
     producer.flush.side_effect = fail_delivery
     spider = module.Spider()
     spider.process = Mock(side_effect=ValueError("页面解析失败"))
-    if "多线程" in path.name:
-        monkeypatch.setattr(module, "sleep", Mock(side_effect=SystemExit))
-        with pytest.raises(SystemExit):
-            spider.execute_task()
-        assert consumer.__exit__.call_args.args[0] is module.KafkaException
-    else:
-        with pytest.raises(module.KafkaException, match="未确认"):
-            spider.run()
-        consumer.close.assert_called_once()
+    monkeypatch.setattr(module, "sleep", Mock(side_effect=SystemExit))
+    with pytest.raises(SystemExit):
+        spider.execute_task()
+    assert consumer.__exit__.call_args.args[0] is module.KafkaException
     consumer.commit.assert_not_called()
 
 
