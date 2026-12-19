@@ -1,0 +1,99 @@
+# Python Templates
+
+36 个可独立复制的 Python 3.14 脚本。每个文件都有运行入口，安装对应依赖后即可使用。两个消息生产示例放在 [examples](examples)，测试与模板互相独立。
+
+## 快速开始
+
+安装 uv、Python 3.14 和系统 Chrome。Tkinter 需要带 Tk 支持的 Python 和桌面环境，消息队列与监控实测需要 Docker Compose。
+
+```sh
+git clone https://github.com/gyj126/python-templates.git
+cd python-templates
+uv sync --locked
+cp -n .env.example .env
+uv run python "03 tkinter模板/06 爬虫控制面板.py"
+uv run python "01 playwright模板/01 启动系统默认浏览器.py"
+```
+
+[.env.example](.env.example) 只放连接地址和令牌。如果已有 .env，按需补上缺少的连接项。单独复制文件时，按文件顶部的第三方导入安装依赖，版本见 [pyproject.toml](pyproject.toml)。需要连接的脚本在文件顶部调用 load_dotenv()。其余参数直接改脚本。
+
+## 选模板
+
+| 目录 | 编号与用途 | 主要依赖 |
+| --- | --- | --- |
+| [01 Playwright](01%20playwright模板) | 01 启动，02 持久化，03 扩展接管，04 调试发现，05 指定 CDP 地址 | playwright、python-dotenv |
+| [02 DrissionPage](02%20drissionpage模板) | 01 启动，02 持久化，03 接管，04 无头，05 多标签页 | DrissionPage、python-dotenv |
+| [03 Tkinter](03%20tkinter模板) | 01 窗口，02 表单，03 线程，04 日志，05 进度，06 爬虫面板 | 标准库 |
+| [04 Kafka](04%20基于Kafka的爬虫模板) | 同步和异步各 4 个。01、02 无失败队列，03、04 有失败队列，偶数编号开启并发 | confluent-kafka、loguru、python-dotenv |
+| [05 RabbitMQ](05%20基于RabbitMQ的爬虫模板) | 根目录串行、线程、协程各 2 个。01 无死信，02 有死信 | pika 或 aio-pika、loguru、python-dotenv |
+| [06 监控](06%20监控打点上报模板) | InfluxDB 和 Prometheus 各 3 个。01 基础，02 批量写入或并发采集，03 爬虫指标 | InfluxDB 用 python-dotenv，Prometheus 用 prometheus-client |
+
+### 浏览器和桌面界面
+
+- 默认使用已安装的 Chrome。直接修改脚本中的 URL、HEADLESS。Playwright 可将 channel 改为 msedge，DrissionPage 可调用 opts.set_browser_path()。启动示例打印页面标题与首个 h1，目标网页须有该元素。
+- 02 示例默认分别使用家目录下的 .templates-playwright 和 .templates-drission。可将 PROFILE 指向空的专用目录，避免同时打开同一个配置目录。
+- Playwright 03 需要安装并授权 Playwright MCP 扩展，在本机设置 PLAYWRIGHT_MCP_EXTENSION_TOKEN。04 默认使用 remote-debugging://chrome，需在 Chrome 开启远程调试并允许连接。05 使用 CDP_URL。DrissionPage 03 使用不含协议的 CDP_ADDRESS。仅在可信本机开放调试端口，接管示例会打印标签标题和网址。
+- Tkinter 06 演示一次最多读取 10 块、每块 4096 字节。后台任务通过队列更新界面，停止按钮在下次读取前生效。
+
+### 消息队列
+
+```sh
+docker compose up -d kafka rabbit
+# 以下命令分别在两个终端运行，先启动消费者，再发消息
+uv run python "04 基于Kafka的爬虫模板/同步/04 有失败队列-多线程.py"
+uv run python examples/send_kafka.py
+
+uv run python "05 基于RabbitMQ的爬虫模板/协程/01 无死信队列.py"
+uv run python examples/send_rabbit.py
+```
+
+把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。直接修改 Spider 类顶部的 task_topic、failed_topic、group_id、queue 和 workers。生产脚本中的 topic 或 queue 也要相应修改。异步模板中使用异步 I/O 或 asyncio.to_thread 包装阻塞调用。
+
+- Kafka 默认消费 example_task。无失败队列时记录错误后提交；有失败队列时等待 example_failed 投递确认，失败时保留原始消息和 key。批次全部处理完成后依次提交，投递失败会中断消费，重启可能重复处理，业务需幂等。单批耗时要小于 max.poll.interval.ms。多个示例共用消费组时会分摊消息。
+- RabbitMQ 无死信时默认队列 example_plain，失败后拒绝并丢弃。有死信时默认 example_dlx，失败消息进入 example_dlx.dead。使用死信示例时，把生产脚本里的 queue 改为 example_dlx。切换死信配置时请用不同队列名，避免声明参数冲突。未确认的消息在连接断开后可再次投递。
+
+### 监控
+
+Compose 使用 InfluxDB 3 Core 3.12.4 和 Prometheus 3.17.0。InfluxDB 使用内存存储，重启后需要重新生成令牌。以下命令在新容器上执行一次，令牌只保留在当前 shell 中。
+
+```sh
+docker compose up -d influx prometheus
+# 等服务启动后执行
+INFLUX_TOKEN=$(docker compose exec -T influx influxdb3 create token --admin --format json | uv run python -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+export INFLUX_TOKEN
+uv run python "06 监控打点上报模板/InfluxDB/03 爬虫业务监控.py"
+# 容器抓取前，将下面脚本里的 HOST 改为 0.0.0.0
+uv run python "06 监控打点上报模板/Prometheus/03 爬虫业务监控.py"
+```
+
+InfluxDB 示例使用 HTTP 写入并以 SQL 回查。耗时以秒为单位，按 1 秒分为 fast、slow 两组。可用以下 SQL 汇总结果。
+
+```sql
+SELECT status, bucket, sum(total) AS tasks, avg(seconds) AS mean_seconds
+FROM spider_tasks GROUP BY status, bucket
+```
+
+Prometheus 每秒抓取一次 [指标端点](http://127.0.0.1:18080/metrics)。脚本默认只监听回环地址，容器访问时改用 0.0.0.0，这会向可达网络公开示例指标，请在可信环境使用。打开 [Prometheus](http://127.0.0.1:19090) 分别查询成功任务数和耗时分布。
+
+```promql
+sum(spider_tasks_total{status="success"})
+histogram_quantile(0.95, sum by (le) (spider_duration_seconds_bucket))
+```
+
+## 自动化测试
+
+先停止手动启动的示例和 Compose 服务，确保 19092、15673、18181、19090、18080 端口空闲。完整测试脚本适用于 macOS/Linux，需要 sh、curl、uv、Chrome、可用桌面及 Docker。首次运行会下载镜像。
+
+```sh
+docker compose down
+uv run pytest -q tests/test_basic.py
+./tests/run.sh
+# 跳过浏览器、Tk 测试
+./tests/run.sh -m 'not desktop'
+uv run ruff check .
+uv run ruff format --check .
+```
+
+脚本使用独立 Compose 项目、随机队列和 Topic，结束后清理本次测试容器和卷。测试使用临时浏览器目录和本地 HTTP 页面。CDP 用显式本地端口验证，扩展只检查缺少令牌时的错误提示。扩展授权和 Chrome 调试发现需要按上文手动验证。
+
+若抓取失败，在 Prometheus 的 Targets 页面检查 host.docker.internal 是否可达。若 Kafka 首次启动尚未就绪，请检查 docker compose logs kafka。手动运行的服务可用 docker compose down -v 清理，该操作会删除该项目的临时卷。

@@ -1,0 +1,33 @@
+[project]
+name = "templates"
+version = "0.1.0"
+description = "Python 样板代码合集"
+readme = "README.md"
+authors = [
+    { name = "gyj", email = "yunjiangao0@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "aio-pika>=10.2.7",
+    "confluent-kafka>=2.16.2",
+    "drissionpage>=4.1.1.4",
+    "loguru>=0.8.0",
+    "pika>=1.5.2",
+    "playwright>=1.66.0",
+    "prometheus-client>=0.27.0",
+    "python-dotenv>=1.2.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-timeout>=2.4.0",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+timeout = 45
+markers = ["docker: 需要专用 Compose 服务", "desktop: 需要 Chrome 和桌面环境"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

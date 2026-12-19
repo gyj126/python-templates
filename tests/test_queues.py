@@ -1,0 +1,216 @@
+import asyncio
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import uuid
+from unittest.mock import Mock
+
+import pika
+import pytest
+from confluent_kafka import Consumer, Producer, TopicPartition
+from confluent_kafka.admin import AdminClient, NewTopic
+from conftest import load, paths
+
+pytestmark = pytest.mark.docker
+
+
+def uid():
+    return "test_" + uuid.uuid4().hex
+
+
+@pytest.mark.parametrize("path", paths(4))
+def test_kafka(path, monkeypatch):
+    module = load(path)
+    topic, failed, group = uid(), uid(), uid()
+    module.Spider.task_topic = topic
+    module.Spider.failed_topic = failed
+    module.Spider.group_id = group
+    config = {"bootstrap.servers": "127.0.0.1:19092"}
+    admin = AdminClient(config)
+    for future in admin.create_topics(
+        [NewTopic(t, 1, 1) for t in (topic, failed)]
+    ).values():
+        future.result(10)
+    producer = Producer(config)
+    for value in [b'{"id":1}', b'{"id":2}', b"bad"]:
+        producer.produce(topic, value, key=b"key")
+    assert producer.flush(10) == 0
+    seen = []
+
+    def process(data):
+        seen.append(data["id"])
+        if data["id"] == 2:
+            raise ValueError("demo")
+        time.sleep(0.05)
+
+    class Done(Exception):
+        pass
+
+    async def run(n):
+        spider = module.Spider()
+
+        async def async_process(data):
+            await asyncio.to_thread(process, data)
+
+        spider.process = async_process
+        client = spider.consumer
+        spider.consumer = Mock(wraps=client)
+
+        async def commit(**kwargs):
+            nonlocal n
+            await client.commit(**kwargs)
+            n -= 1
+            if not n:
+                raise Done
+
+        spider.consumer.commit = commit
+        with pytest.raises(Done):
+            await spider.run()
+
+    def consume(n):
+        if path.parent.name == "异步":
+            asyncio.run(run(n))
+        else:
+            spider = module.Spider()
+            spider.process = process
+            client = spider.consumer
+            spider.consumer = Mock(wraps=client)
+
+            def commit(**kwargs):
+                nonlocal n
+                client.commit(**kwargs)
+                n -= 1
+                if not n:
+                    raise Done
+
+            spider.consumer.commit = commit
+            with pytest.raises(Done):
+                spider.run()
+
+    consume(3)
+    c = Consumer({**config, "group.id": group, "enable.auto.commit": False})
+    try:
+        assert c.committed([TopicPartition(topic, 0)], timeout=5)[0].offset == 3
+        expected = 2 if "有失败" in path.name else 0
+        assert (
+            c.get_watermark_offsets(TopicPartition(failed, 0), timeout=5)[1] == expected
+        )
+        if expected:
+            c.assign([TopicPartition(failed, 0, 0)])
+            messages = c.consume(2, timeout=5)
+            assert len(messages) == 2 and all(m.key() == b"key" for m in messages)
+            assert {m.value() for m in messages} == {b"bad", b'{"id":2}'}
+        producer.produce(topic, b'{"id":3}')
+        assert producer.flush(5) == 0
+        consume(1)
+        assert sorted(seen) == [1, 2, 3]
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("path", paths(5))
+def test_rabbit(path):
+    queue = uid()
+    code = """
+import importlib.util,sys,asyncio
+spec=importlib.util.spec_from_file_location("demo",sys.argv[1])
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+spider=module.Spider()
+spider.queue=sys.argv[2]
+spider.failed=spider.queue+".dead"
+spider.exchange=spider.queue+".dlx"
+def process(data):
+    print(data["id"],flush=True)
+    if data["id"]==2:
+        raise ValueError("demo")
+async def task(data):
+    process(data)
+try:
+    if asyncio.iscoroutinefunction(spider.run):
+        spider.process=task
+        asyncio.run(spider.run())
+    else:
+        spider.process=process
+        spider.run()
+except KeyboardInterrupt:
+    pass
+"""
+    conn = pika.Connection(pika.URLParameters(os.environ["AMQP_URL"]))
+    ch = conn.channel()
+    # 关闭拿到消息但还未确认的通道，验证消息重新入队
+    args = (
+        {
+            "x-dead-letter-exchange": queue + ".dlx",
+            "x-dead-letter-routing-key": queue + ".dead",
+        }
+        if "有死信" in path.name
+        else {}
+    )
+    ch.queue_declare(queue, durable=True, arguments=args)
+    for value in [b'{"id":1}', b"bad", b'{"id":2}']:
+        ch.basic_publish("", queue, value)
+    assert ch.basic_get(queue)[0]
+    ch.close()
+    ch = conn.channel()
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, str(path), queue],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        for _ in range(80):
+            info = ch.queue_declare(queue, passive=True).method
+            if info.consumer_count and not info.message_count:
+                break
+            assert proc.poll() is None
+            time.sleep(0.1)
+        time.sleep(0.5)
+        proc.send_signal(signal.SIGINT)
+        output, _ = proc.communicate(timeout=8)
+        assert proc.returncode == 0 and sorted(output.split()) == ["1", "2"]
+        assert ch.queue_declare(queue, passive=True).method.message_count == 0
+        if args:
+            assert {
+                ch.basic_get(queue + ".dead", auto_ack=True)[2] for _ in range(2)
+            } == {b"bad", b'{"id":2}'}
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        conn.close()
+
+
+def test_producers(monkeypatch):
+    from conftest import root
+
+    name = uid()
+
+    config = {"bootstrap.servers": "127.0.0.1:19092"}
+    admin = AdminClient(config)
+    admin.create_topics([NewTopic(name, 1, 1)])[name].result(10)
+    kafka = load(root / "examples/send_kafka.py")
+    kafka.topic = name
+    kafka.main()
+    consumer = Consumer({**config, "group.id": uid()})
+    try:
+        consumer.assign([TopicPartition(name, 0, 0)])
+        assert json.loads(consumer.poll(5).value())["url"] == "https://example.com"
+    finally:
+        consumer.close()
+    conn = pika.Connection(pika.URLParameters(os.environ["AMQP_URL"]))
+    try:
+        ch = conn.channel()
+        ch.queue_declare(name, durable=True)
+        rabbit = load(root / "examples/send_rabbit.py")
+        rabbit.queue = name
+        rabbit.main()
+        assert (
+            json.loads(ch.basic_get(name, auto_ack=True)[2])["url"]
+            == "https://example.com"
+        )
+    finally:
+        conn.close()
