@@ -38,7 +38,10 @@ def test_prometheus(path, monkeypatch):
     m.HOST = "0.0.0.0"
     server, thread = m.serve()
     try:
-        m.sample()
+        if path.name.startswith("02"):
+            m.run(thread_count=2)
+        else:
+            m.sample()
         with urlopen("http://127.0.0.1:18080/metrics", timeout=3) as r:
             body = r.read()
         assert b"spider_tasks_total" in body

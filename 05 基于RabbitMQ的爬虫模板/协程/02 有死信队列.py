@@ -14,9 +14,6 @@ class Spider:
     failed = "example_dlx.dead"
     exchange = "example_dlx.dlx"
 
-    def __init__(self, workers=4):
-        self.workers = workers
-
     async def process(self, data: dict):
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
@@ -30,10 +27,10 @@ class Spider:
         else:
             await msg.ack()
 
-    async def run(self):
+    async def run(self, thread_count: int):
         async with await aio_pika.connect(os.environ["AMQP_URL"]) as conn:
             ch = await conn.channel()
-            await ch.set_qos(prefetch_count=self.workers)
+            await ch.set_qos(prefetch_count=thread_count)
             exchange = await ch.declare_exchange(self.exchange, "direct", durable=True)
             failed = await ch.declare_queue(self.failed, durable=True)
             await failed.bind(exchange, routing_key=self.failed)
@@ -51,4 +48,4 @@ class Spider:
 
 if __name__ == "__main__":
     spider = Spider()
-    asyncio.run(spider.run())
+    asyncio.run(spider.run(thread_count=2))

@@ -12,10 +12,7 @@ load_dotenv()
 
 class Spider:
     task_topic = "example_task"
-
-    def __init__(self, group_id="example_group_id", workers=4):
-        self.group_id = group_id
-        self.workers = workers
+    group_id = "example_group_id"
 
     async def process(self, data: dict):
         # 在这里写爬虫逻辑
@@ -29,7 +26,7 @@ class Spider:
         except Exception:
             logger.exception("任务失败")
 
-    async def run(self):
+    async def run(self, thread_count: int):
         servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
         self.consumer = Consumer(
             {
@@ -43,7 +40,7 @@ class Spider:
         try:
             await self.consumer.subscribe([self.task_topic])
             while True:
-                batch = await self.consumer.consume(self.workers, timeout=1)
+                batch = await self.consumer.consume(thread_count, timeout=1)
                 async with asyncio.TaskGroup() as group:
                     for msg in batch:
                         group.create_task(self.handle_message(msg))
@@ -56,4 +53,4 @@ class Spider:
 
 if __name__ == "__main__":
     spider = Spider()
-    asyncio.run(spider.run())
+    asyncio.run(spider.run(thread_count=2))

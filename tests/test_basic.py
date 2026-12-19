@@ -1,3 +1,4 @@
+import inspect
 from unittest.mock import Mock
 
 import pytest
@@ -37,11 +38,11 @@ def test_failed_publish_keeps_offset(monkeypatch):
 def test_kafka_worker_logs_missing_config(path, monkeypatch):
     module = load(path)
     monkeypatch.delenv("KAFKA_BOOTSTRAP_SERVERS")
-    spider = module.Spider(workers=1)
+    spider = module.Spider()
     logs = []
     sink = module.logger.add(logs.append, diagnose=False)
     try:
-        spider.run()
+        spider.run(thread_count=1)
     finally:
         module.logger.remove(sink)
     assert "KeyError: 'KAFKA_BOOTSTRAP_SERVERS'" in "".join(logs)
@@ -56,7 +57,7 @@ def test_rabbit_worker_logs_ack_failure(path):
     sink = module.logger.add(logs.append, level="ERROR", diagnose=False)
     try:
         with module.ThreadPoolExecutor(1) as pool:
-            pool.submit(module.Spider().handle_message, channel, Mock(), None, b"{}")
+            pool.submit(module.Spider().exacute_task, channel, Mock(), None, b"{}")
     finally:
         module.logger.remove(sink)
     assert "OSError: ack failed" in "".join(logs)
@@ -74,24 +75,16 @@ def test_influx_failure_preserves_task_result_and_error(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("path", paths(4) + paths(5))
-def test_spider_settings(path, monkeypatch):
-    module = load(path)
-    cls = module.Spider
+def test_spider_settings(path):
+    cls = load(path).Spider
     if path.parent.name in ("同步", "异步"):
-        monkeypatch.setattr(module, "Consumer", Mock())
-        monkeypatch.setattr(module, "Producer", Mock(), raising=False)
-        first = cls(group_id="first")
-        second = cls(group_id="second")
-        assert first.task_topic == second.task_topic == cls.task_topic
-        assert (first.group_id, second.group_id) == ("first", "second")
-        assert "group_id" not in vars(cls)
-    else:
-        assert cls().queue == cls.queue
+        assert cls.group_id == "example_group_id"
+    params = inspect.signature(cls.run).parameters
     if (
         "多线程" in path.name
         or "多协程" in path.name
         or path.parent.name in ("线程", "协程")
     ):
-        assert "workers" not in vars(cls)
-        assert cls(workers=2).workers == 2
-        assert cls().workers == 4
+        assert params["thread_count"].default is inspect.Parameter.empty
+    else:
+        assert list(params) == ["self"]

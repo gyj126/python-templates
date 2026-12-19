@@ -13,15 +13,12 @@ load_dotenv()
 class Spider:
     queue = "example_plain"
 
-    def __init__(self, workers=4):
-        self.workers = workers
-
     def process(self, data: dict):
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
     @logger.catch(reraise=True)
-    def handle_message(self, ch, method, properties, body):
+    def exacute_task(self, ch, method, properties, body):
         try:
             self.process(json.loads(body))
         except Exception:
@@ -30,15 +27,15 @@ class Spider:
         else:
             ch.basic_ack(method.delivery_tag)
 
-    def run(self):
+    def run(self, thread_count: int):
         conn = pika.Connection(pika.URLParameters(os.environ["AMQP_URL"]))
         try:
             ch = conn.channel()
             ch.queue_declare(self.queue, durable=True)
-            ch.basic_qos(prefetch_count=self.workers)
-            with ThreadPoolExecutor(self.workers) as pool:
+            ch.basic_qos(prefetch_count=thread_count)
+            with ThreadPoolExecutor(max_workers=thread_count) as pool:
                 ch.basic_consume(
-                    self.queue, lambda *args: pool.submit(self.handle_message, *args)
+                    self.queue, lambda *args: pool.submit(self.exacute_task, *args)
                 )
                 while ch.is_open:
                     time.sleep(1)
@@ -48,4 +45,4 @@ class Spider:
 
 if __name__ == "__main__":
     spider = Spider()
-    spider.run()
+    spider.run(thread_count=2)

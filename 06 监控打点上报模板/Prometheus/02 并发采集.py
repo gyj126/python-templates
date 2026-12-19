@@ -20,7 +20,7 @@ duration = Histogram(
 )
 
 
-def run_task(task):
+def exacute_task(task):
     # 上下文退出时自动记录耗时并恢复并发计数
     with active.labels("demo").track_inprogress(), duration.labels("demo").time():
         try:
@@ -36,12 +36,12 @@ def serve():
     return start_http_server(18080, addr=HOST, registry=registry)
 
 
-def sample():
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        list(pool.map(run_task, [lambda: time.sleep(0.05)] * 8))
+def run(thread_count: int):
+    with ThreadPoolExecutor(max_workers=thread_count) as pool:
+        list(pool.map(exacute_task, [lambda: time.sleep(0.05)] * 8))
 
 
 if __name__ == "__main__":
     serve()
-    sample()
+    run(thread_count=2)
     Event().wait()

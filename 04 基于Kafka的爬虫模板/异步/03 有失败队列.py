@@ -13,10 +13,8 @@ load_dotenv()
 
 class Spider:
     task_topic = "example_task"
+    group_id = "example_group_id"
     failed_topic = "example_failed"
-
-    def __init__(self, group_id="example_group_id"):
-        self.group_id = group_id
 
     async def process(self, data: dict):
         # 在这里写爬虫逻辑

@@ -25,6 +25,7 @@ def test_kafka(path, monkeypatch):
     module = load(path)
     topic, failed, group = uid(), uid(), uid()
     module.Spider.task_topic = topic
+    module.Spider.group_id = group
     module.Spider.failed_topic = failed
     config = {"bootstrap.servers": "127.0.0.1:19092"}
     admin = AdminClient(config)
@@ -57,14 +58,17 @@ def test_kafka(path, monkeypatch):
                     raise Done
 
         monkeypatch.setattr(module, "Consumer", TestConsumer)
-        spider = module.Spider(group_id=group)
+        spider = module.Spider()
 
         async def async_process(data):
             await asyncio.to_thread(process, data)
 
         spider.process = async_process
         with pytest.raises(Done):
-            await spider.run()
+            if "多协程" in path.name:
+                await spider.run(thread_count=2)
+            else:
+                await spider.run()
 
     real_consumer = module.Consumer
 
@@ -84,11 +88,11 @@ def test_kafka(path, monkeypatch):
                         raise Done
 
             monkeypatch.setattr(module, "Consumer", TestConsumer)
-            spider = module.Spider(group_id=group)
+            spider = module.Spider()
             spider.process = process
             with pytest.raises(Done):
                 if "多线程" in path.name:
-                    spider.consume()
+                    spider.exacute_task()
                 else:
                     spider.run()
 
@@ -134,10 +138,13 @@ async def task(data):
 try:
     if asyncio.iscoroutinefunction(spider.run):
         spider.process=task
-        asyncio.run(spider.run())
+        asyncio.run(spider.run(thread_count=2))
     else:
         spider.process=process
-        spider.run()
+        if hasattr(spider,"exacute_task"):
+            spider.run(thread_count=2)
+        else:
+            spider.run()
 except KeyboardInterrupt:
     pass
 """
@@ -256,13 +263,14 @@ spec.loader.exec_module(m)
 real=m.Consumer
 m.Consumer=lambda conf:real({**conf,"session.timeout.ms":6500,"heartbeat.interval.ms":1500})
 m.Spider.task_topic=sys.argv[2]
-spider=m.Spider(group_id=sys.argv[3],workers=2)
+m.Spider.group_id=sys.argv[3]
+spider=m.Spider()
 def process(self,data):
     Path(sys.argv[4],str(data)).write_text(str(threading.get_ident()))
     if data==1:
         sys.stdin.readline()
 m.Spider.process=process
-spider.run()
+spider.run(thread_count=2)
 """
     proc = subprocess.Popen(
         [sys.executable, "-c", code, str(path), topic, group, str(tmp_path)],

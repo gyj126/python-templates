@@ -47,7 +47,7 @@ uv run python "05 基于RabbitMQ的爬虫模板/协程/01 无死信队列.py"
 uv run python examples/send_rabbit.py
 ```
 
-把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。Topic、队列和交换机名称在 Spider 类顶部修改。消费组和并发数按实例设置，例如 Kafka 多线程版可写 spider = Spider(group_id="demo", workers=4)，再调用 spider.run()。异步版使用 asyncio.run(spider.run())。生产脚本中的 topic 或 queue 也要相应修改。异步模板中使用异步 I/O 或 asyncio.to_thread 包装阻塞调用。
+把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。Topic、队列和交换机名称在 Spider 类顶部修改。Kafka 消费组直接修改类属性 `group_id`。创建 `spider = Spider()` 后，串行版调用 `spider.run()`，多线程版调用 `spider.run(thread_count=2)`，多协程版调用 `asyncio.run(spider.run(thread_count=2))`。并发数必填，示例中的 2 可自行修改。生产脚本中的 topic 或 queue 也要相应修改。异步模板中使用异步 I/O 或 asyncio.to_thread 包装阻塞调用。
 
 - Kafka 默认消费 example_task。无失败队列时记录错误后提交；有失败队列时等待 example_failed 投递确认，失败时保留原始消息和 key。投递失败会中断消费。处理完成到提交之间宕机会重复消费，业务需幂等。单次处理耗时要小于 max.poll.interval.ms。
 - Kafka 同步多线程版由一个 Spider 管理线程池，每个线程独立创建 Consumer，同组分摊分区，逐条同步提交。要让 4 个线程都工作，任务 Topic 至少需要 4 个分区。线程池会等待运行中的任务结束，手动中断可能需要多按一次 Ctrl+C。未提交的任务会在同组重启后重新消费。异步多协程版仍按批次处理，整批完成后按消费顺序提交。
