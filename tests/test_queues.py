@@ -92,7 +92,7 @@ def test_kafka(path, monkeypatch):
             spider.process = process
             with pytest.raises(Done):
                 if "多线程" in path.name:
-                    spider.exacute_task()
+                    spider.execute_task()
                 else:
                     spider.run()
 
@@ -141,7 +141,7 @@ try:
         asyncio.run(spider.run(thread_count=2))
     else:
         spider.process=process
-        if hasattr(spider,"exacute_task"):
+        if hasattr(spider,"execute_task"):
             spider.run(thread_count=2)
         else:
             spider.run()

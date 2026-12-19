@@ -57,7 +57,7 @@ def test_rabbit_worker_logs_ack_failure(path):
     sink = module.logger.add(logs.append, level="ERROR", diagnose=False)
     try:
         with module.ThreadPoolExecutor(1) as pool:
-            pool.submit(module.Spider().exacute_task, channel, Mock(), None, b"{}")
+            pool.submit(module.Spider().execute_task, channel, Mock(), None, b"{}")
     finally:
         module.logger.remove(sink)
     assert "OSError: ack failed" in "".join(logs)

@@ -20,7 +20,7 @@ duration = Histogram(
 )
 
 
-def exacute_task(task):
+def execute_task(task):
     # 上下文退出时自动记录耗时并恢复并发计数
     with active.labels("demo").track_inprogress(), duration.labels("demo").time():
         try:
@@ -38,7 +38,7 @@ def serve():
 
 def run(thread_count: int):
     with ThreadPoolExecutor(max_workers=thread_count) as pool:
-        list(pool.map(exacute_task, [lambda: time.sleep(0.05)] * 8))
+        list(pool.map(execute_task, [lambda: time.sleep(0.05)] * 8))
 
 
 if __name__ == "__main__":

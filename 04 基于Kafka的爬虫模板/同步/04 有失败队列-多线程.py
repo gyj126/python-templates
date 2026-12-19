@@ -19,7 +19,7 @@ class Spider:
         logger.info("处理任务 {}", data)
 
     @logger.catch(reraise=True)
-    def exacute_task(self):
+    def execute_task(self):
         servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
         consumer = Consumer(
             {
@@ -57,7 +57,7 @@ class Spider:
     def run(self, thread_count: int):
         with ThreadPoolExecutor(max_workers=thread_count) as pool:
             for _ in range(thread_count):
-                pool.submit(self.exacute_task)
+                pool.submit(self.execute_task)
 
 
 if __name__ == "__main__":
