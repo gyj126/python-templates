@@ -1,6 +1,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from time import sleep
 
 from confluent_kafka import Consumer, KafkaException
 from dotenv import load_dotenv
@@ -17,29 +18,32 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    @logger.catch(reraise=True)
     def execute_task(self):
-        servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
-        consumer = Consumer(
-            {
-                "bootstrap.servers": servers,
-                "group.id": self.group_id,
-                "auto.offset.reset": "earliest",
-                "enable.auto.commit": False,
-            }
-        )
-        consumer.subscribe([self.task_topic])
         while True:
-            msg = consumer.poll(1)
-            if msg is None:
-                continue
-            if msg.error():
-                raise KafkaException(msg.error())
             try:
-                self.process(json.loads(msg.value()))
+                servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
+                config = {
+                    "bootstrap.servers": servers,
+                    "group.id": self.group_id,
+                    "auto.offset.reset": "earliest",
+                    "enable.auto.commit": False,
+                }
+                with Consumer(config) as consumer:
+                    consumer.subscribe([self.task_topic])
+                    while True:
+                        msg = consumer.poll(1)
+                        if msg is None:
+                            continue
+                        if msg.error():
+                            raise KafkaException(msg.error())
+                        try:
+                            self.process(json.loads(msg.value()))
+                        except Exception:
+                            logger.exception("任务失败")
+                        consumer.commit(message=msg, asynchronous=False)
             except Exception:
-                logger.exception("任务失败")
-            consumer.commit(message=msg, asynchronous=False)
+                logger.exception("消费者异常，3 秒后重启")
+                sleep(3)
 
     def run(self, thread_count: int):
         with ThreadPoolExecutor(max_workers=thread_count) as pool:

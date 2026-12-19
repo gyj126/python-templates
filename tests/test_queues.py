@@ -45,7 +45,7 @@ def test_kafka(path, monkeypatch):
             raise ValueError("demo")
         time.sleep(0.05)
 
-    class Done(Exception):
+    class Done(BaseException):
         pass
 
     async def run(n):
@@ -71,6 +71,7 @@ def test_kafka(path, monkeypatch):
                 await spider.run()
 
     real_consumer = module.Consumer
+    interrupted = []
 
     def consume(n):
         if path.parent.name == "异步":
@@ -78,13 +79,18 @@ def test_kafka(path, monkeypatch):
         else:
 
             class TestConsumer(Consumer):
+                def poll(self, timeout):
+                    msg = super().poll(timeout)
+                    if msg is not None and "多线程" in path.name and not interrupted:
+                        interrupted.append(msg.offset())
+                        raise RuntimeError("模拟提交前消费者异常")
+                    return msg
+
                 def commit(self, **kwargs):
                     nonlocal n
                     super().commit(**kwargs)
                     n -= 1
                     if not n:
-                        if "多线程" in path.name:
-                            self.close()
                         raise Done
 
             monkeypatch.setattr(module, "Consumer", TestConsumer)
@@ -97,6 +103,8 @@ def test_kafka(path, monkeypatch):
                     spider.run()
 
     consume(3)
+    if "多线程" in path.name:
+        assert interrupted == [0]
     c = Consumer({**config, "group.id": group, "enable.auto.commit": False})
     try:
         assert c.committed([TopicPartition(topic, 0)], timeout=5)[0].offset == 3

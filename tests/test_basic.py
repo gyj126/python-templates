@@ -39,10 +39,14 @@ def test_kafka_worker_logs_missing_config(path, monkeypatch):
     module = load(path)
     monkeypatch.delenv("KAFKA_BOOTSTRAP_SERVERS")
     spider = module.Spider()
+    pause = Mock(side_effect=SystemExit)
+    monkeypatch.setattr(module, "sleep", pause)
     logs = []
     sink = module.logger.add(logs.append, diagnose=False)
     try:
-        spider.run(thread_count=1)
+        with pytest.raises(SystemExit):
+            spider.execute_task()
+        pause.assert_called_once_with(3)
     finally:
         module.logger.remove(sink)
     assert "KeyError: 'KAFKA_BOOTSTRAP_SERVERS'" in "".join(logs)
@@ -88,3 +92,41 @@ def test_spider_settings(path):
         assert params["thread_count"].default is inspect.Parameter.empty
     else:
         assert list(params) == ["self"]
+
+
+@pytest.mark.parametrize("path", [p for p in paths(4) if "多线程" in p.name])
+@pytest.mark.parametrize("failures", [1, 8])
+def test_kafka_recovers_eight_workers(path, failures, monkeypatch):
+    from threading import Barrier, get_ident
+    from unittest.mock import MagicMock
+
+    module = load(path)
+    ready = Barrier(8, timeout=5)
+    recovered = Barrier(8, timeout=5)
+    active = set()
+    clients = []
+    pause = Mock()
+    monkeypatch.setattr(module, "sleep", pause)
+    monkeypatch.setattr(module, "Producer", Mock(), raising=False)
+
+    def poll(timeout):
+        active.add(get_ident())
+        recovered.wait()
+        raise SystemExit
+
+    def connect(config):
+        client = MagicMock()
+        clients.append(client)
+        client.__enter__.return_value = client
+        if len(clients) <= 8 and ready.wait() < failures:
+            client.poll.side_effect = RuntimeError("模拟消费异常")
+        else:
+            client.poll.side_effect = poll
+        return client
+
+    monkeypatch.setattr(module, "Consumer", connect)
+    module.Spider().run(thread_count=8)
+    assert len(active) == 8
+    assert len(clients) == 8 + failures
+    assert pause.call_count == failures
+    assert all(client.__exit__.call_count == 1 for client in clients)
