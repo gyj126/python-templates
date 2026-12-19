@@ -51,7 +51,7 @@ uv run python examples/send_rabbit.py
 
 - Kafka 默认消费 example_task。无失败队列时记录错误后提交；有失败队列时等待 example_failed 投递确认，失败时保留消息 key，在任务字典中新增或更新 `error_message`，例如 `{"id": 2, "error_message": "页面解析失败"}`。失败消息未投递成功时不提交原消息。处理完成到提交之间宕机会重复消费，业务需幂等。单次处理耗时要小于 max.poll.interval.ms。
 - Kafka 同步版调用 `spider.run(thread_count=1)` 即可单线程消费。一个 Spider 管理线程池，每个线程独立创建 Consumer，同组分摊分区，逐条同步提交。消费循环抛出异常时，当前线程关闭旧 Consumer，等待 3 秒后重新连接。业务异常仍按所选模板处理。要让 4 个线程都工作，任务 Topic 至少需要 4 个分区。线程池会等待运行中的任务结束，手动中断可能需要多按一次 Ctrl+C。未提交的任务会在同组重启后重新消费。
-- Kafka 异步版可选 [aiokafka](04%20基于Kafka的爬虫模板/异步/aiokafka) 或 [confluent-kafka](04%20基于Kafka的爬虫模板/异步/confluent-kafka)。前者使用原生 asyncio 客户端，后者使用 `confluent_kafka.aio`，库内部会使用线程池。两版都只需指定协程数。调用 `asyncio.run(spider.run(coroutine_count=1))` 即可单协程消费。一个异步消费者分批拉取消息，分给指定数量的常驻协程，整批完成后再提交位点。
+- Kafka 异步版可选 [aiokafka](04%20基于Kafka的爬虫模板/异步/aiokafka) 或 [confluent-kafka](04%20基于Kafka的爬虫模板/异步/confluent-kafka)。前者使用原生 asyncio 客户端，后者使用 `confluent_kafka.aio`，库内部会使用线程池。两版都只需指定协程数。调用 `asyncio.run(spider.run(coroutine_count=1))` 即可单协程消费。每个协程独立创建 Consumer，同组分摊分区，逐条处理并提交当前分区的位点。消费或提交异常时，只有出错的协程等待 3 秒后重连。消费者重新加入组时可能触发分区再分配。要让 4 个协程同时消费，任务 Topic 至少需要 4 个分区。
 - RabbitMQ 协程版每个协程订阅一次队列，每次预取一条消息。无死信时默认队列 example_plain，失败后拒绝并丢弃。有死信时默认 example_dlx，失败消息进入 example_dlx.dead。使用死信示例时，把生产脚本里的 queue 改为 example_dlx。切换死信配置时请用不同队列名，避免声明参数冲突。未确认的消息在连接断开后可再次投递。
 
 ### 监控

@@ -57,25 +57,27 @@ def test_kafka(path, concurrency, monkeypatch):
         pass
 
     async def run(n):
+        # 单协程用例在首次提交前断开，重连后同一条消息应再次投递。
+        simulate_disconnect = concurrency == 1 and not seen
+
         class TestConsumer(real_consumer):
-            async def commit(self, **kwargs):
+            # 记录创建 Consumer 的协程，确保没有共用一个拉取消息的协程。
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                started.add(asyncio.current_task())
+
+            async def commit(self, *args, **kwargs):
+                if simulate_disconnect and len(seen) == 1:
+                    raise ConnectionError("模拟首次提交失败")
                 # 先让真实客户端提交，再判断测试是否结束，避免只验证到内存中的状态。
-                await super().commit(**kwargs)
+                await super().commit(*args, **kwargs)
                 if len(seen) == expected_count:
                     raise Done
 
         started = set()
         spider = module.Spider()
-        original = spider.execute_task
-
-        async def track(inbox):
-            # 用集合记录不同的协程，确认实际启动的数量与传入的并发数一致。
-            started.add(asyncio.current_task())
-            await original(inbox)
-
-        expected_count = len(seen) + n
+        expected_count = len(seen) + n + int(simulate_disconnect)
         monkeypatch.setattr(module, "Consumer", TestConsumer)
-        spider.execute_task = track
 
         async def async_process(data):
             await asyncio.sleep(0.05)
@@ -88,6 +90,9 @@ def test_kafka(path, concurrency, monkeypatch):
         except* Done:
             pass
         assert len(started) == concurrency
+        if simulate_disconnect:
+            assert seen[:2] == [1, 1]
+            seen.pop(0)
 
     real_consumer = module.Consumer
     interrupted = []

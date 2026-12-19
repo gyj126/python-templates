@@ -155,3 +155,64 @@ def test_kafka_recovers_eight_workers(path, failures, monkeypatch):
     assert len(clients) == 8 + failures
     assert pause.call_count == failures
     assert all(client.__exit__.call_count == 1 for client in clients)
+
+
+@pytest.mark.parametrize("path", [p for p in paths(4) if "多协程" in p.name])
+@pytest.mark.parametrize("failures", [1, 8])
+def test_kafka_recovers_eight_coroutines(path, failures, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    module = load(path)
+    clients = []
+    active = set()
+
+    async def check():
+        ready = asyncio.Barrier(8)
+        recovered = asyncio.Event()
+
+        async def receive(*args):
+            active.add(asyncio.current_task())
+            if len(active) == 8:
+                recovered.set()
+            # 保持连接，直到测试取消 run()。
+            await asyncio.Future()
+
+        async def disconnect(*args):
+            await ready.wait()
+            raise ConnectionError("模拟消费中断")
+
+        async def healthy(*args):
+            await ready.wait()
+            await receive()
+
+        def connect(*args, **kwargs):
+            client = MagicMock()
+            clients.append(client)
+            client.__aenter__.return_value = client
+            client.subscribe = AsyncMock()
+            # 首轮的 8 个消费者同时开始。只让指定数量的连接失败一次。
+            action = disconnect if len(clients) <= failures else healthy
+            if len(clients) > 8:
+                action = receive
+            client.getone = client.poll = AsyncMock(side_effect=action)
+            return client
+
+        monkeypatch.setattr(module, "Consumer", connect)
+        for name in ("AIOKafkaProducer", "AIOProducer"):
+            monkeypatch.setattr(module, name, MagicMock(), raising=False)
+        pause = AsyncMock()
+        monkeypatch.setattr(asyncio, "sleep", pause)
+        job = asyncio.create_task(module.Spider().run(coroutine_count=8))
+        try:
+            await asyncio.wait_for(recovered.wait(), timeout=5)
+            assert len(clients) == 8 + failures
+            assert pause.await_count == failures
+            assert all(c.__aexit__.await_count == 1 for c in clients[:failures])
+            assert all(not c.__aexit__.called for c in clients[failures:])
+        finally:
+            job.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await job
+
+    asyncio.run(check())
