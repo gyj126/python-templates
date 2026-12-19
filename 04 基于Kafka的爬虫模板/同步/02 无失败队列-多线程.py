@@ -1,6 +1,6 @@
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+from threading import Thread
 
 from confluent_kafka import Consumer, KafkaException
 from dotenv import load_dotenv
@@ -38,18 +38,19 @@ class Spider:
             logger.exception("任务失败")
 
     def run(self):
-        try:
-            self.consumer.subscribe([self.task_topic])
-            with ThreadPoolExecutor(self.workers) as pool:
-                while True:
-                    batch = self.consumer.consume(self.workers, timeout=1)
-                    list(pool.map(self.handle, batch))
-                    # 整批完成后按消费顺序提交
-                    for msg in batch:
-                        self.consumer.commit(message=msg, asynchronous=False)
-        finally:
-            self.consumer.close()
+        self.consumer.subscribe([self.task_topic])
+        while True:
+            msg = self.consumer.poll(1)
+            if msg is not None:
+                self.handle(msg)
+                self.consumer.commit(message=msg, asynchronous=False)
+
+
+def main():
+    for _ in range(Spider.workers - 1):
+        Thread(target=lambda: Spider().run(), daemon=True).start()
+    Spider().run()
 
 
 if __name__ == "__main__":
-    Spider().run()
+    main()

@@ -87,8 +87,12 @@ def test_kafka(path, monkeypatch):
                     raise Done
 
             spider.consumer.commit = commit
-            with pytest.raises(Done):
-                spider.run()
+            try:
+                with pytest.raises(Done):
+                    spider.run()
+            finally:
+                if "多线程" in path.name:
+                    client.close()
 
     consume(3)
     c = Consumer({**config, "group.id": group, "enable.auto.commit": False})
@@ -214,3 +218,98 @@ def test_producers(monkeypatch):
         )
     finally:
         conn.close()
+
+
+@pytest.mark.parametrize("path", [p for p in paths(4) if "多线程" in p.name])
+@pytest.mark.parametrize("prior", [1, 0], ids=["restart", "first-task"])
+def test_thread_restart(path, prior, tmp_path):
+    """同一分区后面的任务不能越过尚未处理完成的消息。"""
+    config = {"bootstrap.servers": "127.0.0.1:19092"}
+    topic, group = uid(), uid()
+    admin = AdminClient(config)
+    admin.create_topics([NewTopic(topic, 2, 1)])[topic].result(10)
+    producer = Producer(config)
+    reader = Consumer(
+        {
+            **config,
+            "group.id": group,
+            "enable.auto.commit": False,
+            "auto.offset.reset": "earliest",
+        }
+    )
+    partitions = [TopicPartition(topic, i) for i in range(2)]
+
+    def offsets():
+        return [p.offset for p in reader.committed(partitions, timeout=4)]
+
+    def until(predicate):
+        for _ in range(150):
+            if predicate():
+                return
+            time.sleep(0.1)
+        pytest.fail("未在预期时间内完成分区分配或提交")
+
+    code = """
+import sys,importlib.util,threading
+from pathlib import Path
+spec=importlib.util.spec_from_file_location("demo",sys.argv[1])
+m=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+real=m.Consumer
+m.Consumer=lambda conf:real({**conf,"session.timeout.ms":6500,"heartbeat.interval.ms":1500})
+m.Spider.task_topic=sys.argv[2]
+m.Spider.group_id=sys.argv[3]
+m.Spider.workers=2
+def process(self,data):
+    Path(sys.argv[4],str(data)).write_text(str(threading.get_ident()))
+    if data==1:
+        sys.stdin.readline()
+m.Spider.process=process
+m.main()
+"""
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, str(path), topic, group, str(tmp_path)],
+        stdin=subprocess.PIPE,
+    )
+    try:
+
+        def assigned():
+            groups = admin.list_consumer_groups().result(5).valid
+            if not any(g.group_id == group for g in groups):
+                return False
+            members = admin.describe_consumer_groups([group])[group].result(5).members
+            return len(members) == 2 and all(
+                m.assignment and len(m.assignment.topic_partitions) == 1
+                for m in members
+            )
+
+        until(assigned)
+        # 分区 1 卡住任务 1，任务 2 不能越过它。另测首次提交前宕机。
+        producer.produce(topic, "0", partition=0)
+        if prior:
+            producer.produce(topic, "10", partition=1)
+        for data in ["1", "2"]:
+            producer.produce(topic, data, partition=1)
+        assert producer.flush(5) == 0
+        until(lambda: offsets()[0] == 1 and (tmp_path / "1").exists())
+        assert (tmp_path / "0").read_text() != (tmp_path / "1").read_text()
+        before = offsets()[1]
+        assert before == 1 if prior else before < 0
+        time.sleep(0.3)
+        assert not (tmp_path / "2").exists()
+        proc.kill()
+        proc.wait(5)
+        assert offsets()[1] == before
+        reader.subscribe([topic])
+        msg = reader.poll(15)
+        assert msg and not msg.error() and msg.partition() == 1 and msg.value() == b"1"
+        reader.commit(message=msg, asynchronous=False)
+        assert offsets() == [1, prior + 1]
+        last = reader.poll(10)
+        assert last and last.partition() == 1 and last.value() == b"2"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdin.close()
+        reader.close()
