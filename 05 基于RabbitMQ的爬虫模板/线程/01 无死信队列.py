@@ -1,4 +1,4 @@
-# RabbitMQ 线程池消费示例。先启动此脚本创建队列，再运行 examples/send_rabbit.py。
+# RabbitMQ 线程池消费示例。先启动此脚本创建队列，再运行模板根目录的 00 任务推送.py。
 # 默认使用 example_plain。业务失败后消息会被丢弃，排查失败任务可改用同目录的 02 版。
 
 import json

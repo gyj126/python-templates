@@ -1,10 +1,11 @@
-# Kafka aiokafka 多协程消费示例。先启动 Kafka，再用 examples/send_kafka.py 发送一条任务。
+# Kafka aiokafka 多协程消费示例。先启动 Kafka，再用模板根目录的 00 任务推送.py 发送一条任务。
 # 业务失败会把原因写入 error_message，再把任务发送到失败主题。
 # 从文件底部的 spider.run() 开始阅读。接入自己的业务时先改 process()。
 
 import asyncio
 import json
 import os
+from typing import ClassVar
 
 from aiokafka import AIOKafkaConsumer as Consumer
 from aiokafka import AIOKafkaProducer, TopicPartition
@@ -15,18 +16,14 @@ from loguru import logger
 load_dotenv()
 
 
-class Spider:
-    # Topic 是消息的目的地。任务主题要与生产脚本一致，失败主题应与任务主题分开。
-    task_topic = "example_task"
-    # 同组消费者分摊分区，也共用消费进度。更换组名会使用另一套进度。
-    group_id = "example_group_id"
-    failed_topic = "example_failed"
+class BaseSpider:
+    # 这里只声明类型，具体值由文件末尾的爬虫子类指定。
+    task_topic: ClassVar[str]
+    group_id: ClassVar[str]
+    failed_topic: ClassVar[str]
 
     async def process(self, data: dict):
-        # 在这里写异步爬虫逻辑
-        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 data["url"] 取网址。
-        # 业务失败时抛出异常，让外层处理。写数据库时可用任务 ID 去重，避免重复写入。
-        logger.info("处理任务 {}", data)
+        raise NotImplementedError
 
     async def execute_task(self):
         # 每个协程独立建立连接。外层循环负责重连，内层循环逐条消费。
@@ -76,6 +73,20 @@ class Spider:
         async with asyncio.TaskGroup() as group:
             for _ in range(coroutine_count):
                 group.create_task(self.execute_task())
+
+
+class Spider(BaseSpider):
+    # Topic 是消息的目的地。任务主题要与生产脚本一致，失败主题应与任务主题分开。
+    task_topic = "example_task"
+    # 同组消费者分摊分区，也共用消费进度。更换组名会使用另一套进度。
+    group_id = "example_group_id"
+    failed_topic = "example_failed"
+
+    async def process(self, data: dict):
+        # 在这里写异步爬虫逻辑
+        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 data["url"] 取网址。
+        # 业务失败时抛出异常，让外层处理。写数据库时可用任务 ID 去重，避免重复写入。
+        logger.info("处理任务 {}", data)
 
 
 if __name__ == "__main__":

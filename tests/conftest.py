@@ -11,7 +11,12 @@ root = Path(__file__).resolve().parents[1]
 
 def paths(n):
     # 先按数字前缀选目录，再递归找脚本。排序后参数化测试的顺序可预测。
-    return sorted(next(root.glob(f"{n:02} *")).rglob("*.py"))
+    # 推送脚本单独测试，不参与爬虫消费测试。
+    return sorted(
+        p
+        for p in next(root.glob(f"{n:02} *")).rglob("*.py")
+        if p.name != "00 任务推送.py"
+    )
 
 
 def load(path):

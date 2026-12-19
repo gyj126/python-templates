@@ -11,6 +11,8 @@ from dotenv import load_dotenv
 load_dotenv()
 # 默认对应无死信版。测试死信版时改成 example_dlx，并先启动对应消费者。
 queue = "example_plain"
+# 每次运行推送一条任务，字段与爬虫 process(data) 的输入保持一致。
+task = {"url": "https://example.com"}
 
 
 def main():
@@ -23,7 +25,7 @@ def main():
         ch.basic_publish(
             "",
             queue,
-            json.dumps({"url": "https://example.com"}).encode(),
+            json.dumps(task).encode(),
             # delivery_mode=2 请求持久化消息，配合消费者声明的持久化队列使用。
             properties=pika.BasicProperties(delivery_mode=2),
         )

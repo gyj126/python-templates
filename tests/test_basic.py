@@ -102,9 +102,13 @@ def test_influx_failure_preserves_task_result_and_error(monkeypatch, capsys):
 
 @pytest.mark.parametrize("path", paths(4) + paths(5))
 def test_spider_settings(path):
-    cls = load(path).Spider
+    module = load(path)
+    cls = module.Spider
     if path in paths(4):
-        assert cls.group_id == "example_group_id"
+        assert issubclass(cls, module.BaseSpider)
+        for name in ("task_topic", "group_id"):
+            assert not hasattr(module.BaseSpider, name)
+            assert vars(cls)[name]
     # 直接检查入口签名。Parameter.empty 表示没有默认值，调用方必须传入并发数。
     params = inspect.signature(cls.run).parameters
     if inspect.iscoroutinefunction(cls.run):

@@ -245,7 +245,7 @@ def test_producers(monkeypatch):
     admin = AdminClient(config)
     admin.create_topics([NewTopic(name, 1, 1)])[name].result(10)
     # 直接调用仓库中的生产脚本，再用独立客户端核对消息内容。
-    kafka = load(root / "examples/send_kafka.py")
+    kafka = load(root / "04 基于Kafka的爬虫模板/00 任务推送.py")
     kafka.topic = name
     kafka.main()
     consumer = Consumer({**config, "group.id": uid()})
@@ -258,7 +258,7 @@ def test_producers(monkeypatch):
     try:
         ch = conn.channel()
         ch.queue_declare(name, durable=True)
-        rabbit = load(root / "examples/send_rabbit.py")
+        rabbit = load(root / "05 基于RabbitMQ的爬虫模板/00 任务推送.py")
         rabbit.queue = name
         rabbit.main()
         assert (

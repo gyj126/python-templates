@@ -1,4 +1,4 @@
-# RabbitMQ 多协程消费示例。先启动此脚本创建队列，再运行 examples/send_rabbit.py。
+# RabbitMQ 多协程消费示例。先启动此脚本创建队列，再运行模板根目录的 00 任务推送.py。
 # 把生产脚本的 queue 改为 example_dlx。业务失败后可在 example_dlx.dead 查看原消息。
 
 import asyncio

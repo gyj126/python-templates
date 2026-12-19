@@ -1,6 +1,6 @@
 # Python Templates
 
-34 个可独立复制的 Python 3.14 脚本。每个文件都有运行入口，安装对应依赖后即可使用。两个消息生产示例放在 [examples](examples)，测试与模板互相独立。
+36 个可独立复制的 Python 3.14 脚本。每个文件都有运行入口，安装对应依赖后即可使用。Kafka 和 RabbitMQ 目录各含一个任务推送脚本，测试与模板互相独立。
 
 ## 快速开始
 
@@ -24,8 +24,8 @@ uv run python "01 playwright模板/01 启动系统默认浏览器.py"
 | [01 Playwright](01%20playwright模板) | 01 启动，02 持久化，03 扩展接管，04 调试发现，05 指定 CDP 地址 | playwright、python-dotenv |
 | [02 DrissionPage](02%20drissionpage模板) | 01 启动，02 持久化，03 接管，04 无头，05 多标签页 | DrissionPage、python-dotenv |
 | [03 Tkinter](03%20tkinter模板) | 01 窗口，02 表单，03 线程，04 日志，05 进度，06 爬虫面板 | 标准库 |
-| [04 Kafka](04%20基于Kafka的爬虫模板) | 同步多线程 2 个，异步多协程 4 个。每个目录中 01 无失败队列，02 有失败队列 | 按版本安装 confluent-kafka 或 aiokafka，另需 loguru、python-dotenv |
-| [05 RabbitMQ](05%20基于RabbitMQ的爬虫模板) | 根目录串行、线程、协程各 2 个。01 无死信，02 有死信 | pika 或 aio-pika、loguru、python-dotenv |
+| [04 Kafka](04%20基于Kafka的爬虫模板) | 任务推送 1 个，同步多线程 2 个，异步多协程 4 个。每个目录中 01 无失败队列，02 有失败队列 | 按版本安装 confluent-kafka 或 aiokafka，另需 loguru、python-dotenv |
+| [05 RabbitMQ](05%20基于RabbitMQ的爬虫模板) | 任务推送 1 个，串行、线程、协程各 2 个。01 无死信，02 有死信 | pika 或 aio-pika、loguru、python-dotenv |
 | [06 监控](06%20监控打点上报模板) | InfluxDB 和 Prometheus 各 3 个。01 基础，02 批量写入或并发采集，03 爬虫指标 | InfluxDB 用 python-dotenv，Prometheus 用 prometheus-client |
 
 ### 浏览器和桌面界面
@@ -41,13 +41,13 @@ uv run python "01 playwright模板/01 启动系统默认浏览器.py"
 docker compose up -d kafka rabbit
 # 以下命令分别在两个终端运行，先启动消费者，再发消息
 uv run python "04 基于Kafka的爬虫模板/同步/02 有失败队列-多线程.py"
-uv run python examples/send_kafka.py
+uv run python "04 基于Kafka的爬虫模板/00 任务推送.py"
 
 uv run python "05 基于RabbitMQ的爬虫模板/协程/01 无死信队列.py"
-uv run python examples/send_rabbit.py
+uv run python "05 基于RabbitMQ的爬虫模板/00 任务推送.py"
 ```
 
-把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。Topic、队列和交换机名称在 Spider 类顶部修改。Kafka 消费组直接修改类属性 `group_id`。创建 `spider = Spider()` 后，RabbitMQ 串行版调用 `spider.run()`，多线程版调用 `spider.run(thread_count=2)`，多协程版调用 `asyncio.run(spider.run(coroutine_count=2))`。并发数必填，示例中的 2 可自行修改。生产脚本中的 topic 或 queue 也要相应修改。异步模板使用异步 I/O，避免在协程中执行阻塞调用。
+把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。Kafka 的 `BaseSpider` 不指定主题和消费组。在文件末尾的 `Spider(BaseSpider)` 中设置 `task_topic`、`group_id` 和有失败队列时的 `failed_topic`。RabbitMQ 的队列和交换机名称在 Spider 类顶部修改。创建 `spider = Spider()` 后，RabbitMQ 串行版调用 `spider.run()`，多线程版调用 `spider.run(thread_count=2)`，多协程版调用 `asyncio.run(spider.run(coroutine_count=2))`。并发数必填，示例中的 2 可自行修改。两个模板目录各有一个独立的 `00 任务推送.py`。修改其中的 URL 和目标名称，Kafka 的 `topic` 对应子类的 `task_topic`，RabbitMQ 的 `queue` 对应消费者声明的队列。推送脚本分别依赖 confluent-kafka 和 pika，都需要 python-dotenv。异步模板使用异步 I/O，避免在协程中执行阻塞调用。
 
 - Kafka 默认消费 example_task。无失败队列时记录错误后提交；有失败队列时等待 example_failed 投递确认，失败时保留消息 key，在任务字典中新增或更新 `error_message`，例如 `{"id": 2, "error_message": "页面解析失败"}`。失败消息未投递成功时不提交原消息。处理完成到提交之间宕机会重复消费，业务需幂等。单次处理耗时要小于 max.poll.interval.ms。
 - Kafka 同步版调用 `spider.run(thread_count=1)` 即可单线程消费。一个 Spider 管理线程池，每个线程独立创建 Consumer，同组分摊分区，逐条同步提交。消费循环抛出异常时，当前线程关闭旧 Consumer，等待 3 秒后重新连接。业务异常仍按所选模板处理。要让 4 个线程都工作，任务 Topic 至少需要 4 个分区。线程池会等待运行中的任务结束，手动中断可能需要多按一次 Ctrl+C。未提交的任务会在同组重启后重新消费。
