@@ -24,7 +24,7 @@ uv run python "01 playwright模板/01 启动系统默认浏览器.py"
 | [01 Playwright](01%20playwright模板) | 01 启动，02 持久化，03 扩展接管，04 调试发现，05 指定 CDP 地址 | playwright、python-dotenv |
 | [02 DrissionPage](02%20drissionpage模板) | 01 启动，02 持久化，03 接管，04 无头，05 多标签页 | DrissionPage、python-dotenv |
 | [03 Tkinter](03%20tkinter模板) | 01 窗口，02 表单，03 线程，04 日志，05 进度，06 爬虫面板 | 标准库 |
-| [04 Kafka](04%20基于Kafka的爬虫模板) | 同步多线程、异步多协程各 2 个。01 无失败队列，02 有失败队列 | confluent-kafka、loguru、python-dotenv |
+| [04 Kafka](04%20基于Kafka的爬虫模板) | 同步多线程、异步多协程各 2 个。01 无失败队列，02 有失败队列 | 同步用 confluent-kafka，异步用 aiokafka，另需 loguru、python-dotenv |
 | [05 RabbitMQ](05%20基于RabbitMQ的爬虫模板) | 根目录串行、线程、协程各 2 个。01 无死信，02 有死信 | pika 或 aio-pika、loguru、python-dotenv |
 | [06 监控](06%20监控打点上报模板) | InfluxDB 和 Prometheus 各 3 个。01 基础，02 批量写入或并发采集，03 爬虫指标 | InfluxDB 用 python-dotenv，Prometheus 用 prometheus-client |
 
@@ -47,12 +47,12 @@ uv run python "05 基于RabbitMQ的爬虫模板/协程/01 无死信队列.py"
 uv run python examples/send_rabbit.py
 ```
 
-把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。Topic、队列和交换机名称在 Spider 类顶部修改。Kafka 消费组直接修改类属性 `group_id`。创建 `spider = Spider()` 后，RabbitMQ 串行版调用 `spider.run()`，多线程版调用 `spider.run(thread_count=2)`，多协程版调用 `asyncio.run(spider.run(thread_count=2))`。并发数必填，示例中的 2 可自行修改。生产脚本中的 topic 或 queue 也要相应修改。异步模板中使用异步 I/O 或 asyncio.to_thread 包装阻塞调用。
+把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。Topic、队列和交换机名称在 Spider 类顶部修改。Kafka 消费组直接修改类属性 `group_id`。创建 `spider = Spider()` 后，RabbitMQ 串行版调用 `spider.run()`，多线程版调用 `spider.run(thread_count=2)`，多协程版调用 `asyncio.run(spider.run(coroutine_count=2))`。并发数必填，示例中的 2 可自行修改。生产脚本中的 topic 或 queue 也要相应修改。异步模板使用异步 I/O，避免在协程中执行阻塞调用。
 
 - Kafka 默认消费 example_task。无失败队列时记录错误后提交；有失败队列时等待 example_failed 投递确认，失败时保留消息 key，在任务字典中新增或更新 `error_message`，例如 `{"id": 2, "error_message": "页面解析失败"}`。失败消息未投递成功时不提交原消息。处理完成到提交之间宕机会重复消费，业务需幂等。单次处理耗时要小于 max.poll.interval.ms。
 - Kafka 同步版调用 `spider.run(thread_count=1)` 即可单线程消费。一个 Spider 管理线程池，每个线程独立创建 Consumer，同组分摊分区，逐条同步提交。消费循环抛出异常时，当前线程关闭旧 Consumer，等待 3 秒后重新连接。业务异常仍按所选模板处理。要让 4 个线程都工作，任务 Topic 至少需要 4 个分区。线程池会等待运行中的任务结束，手动中断可能需要多按一次 Ctrl+C。未提交的任务会在同组重启后重新消费。
-- Kafka 异步版调用 `asyncio.run(spider.run(thread_count=1))` 即可单协程消费。并发数大于 1 时按批次处理，整批完成后按消费顺序提交。
-- RabbitMQ 无死信时默认队列 example_plain，失败后拒绝并丢弃。有死信时默认 example_dlx，失败消息进入 example_dlx.dead。使用死信示例时，把生产脚本里的 queue 改为 example_dlx。切换死信配置时请用不同队列名，避免声明参数冲突。未确认的消息在连接断开后可再次投递。
+- Kafka 异步版调用 `asyncio.run(spider.run(coroutine_count=1))` 即可单协程消费。一个异步消费者分批拉取消息，分给指定数量的常驻协程，整批完成后再提交位点。
+- RabbitMQ 协程版每个协程订阅一次队列，每次预取一条消息。无死信时默认队列 example_plain，失败后拒绝并丢弃。有死信时默认 example_dlx，失败消息进入 example_dlx.dead。使用死信示例时，把生产脚本里的 queue 改为 example_dlx。切换死信配置时请用不同队列名，避免声明参数冲突。未确认的消息在连接断开后可再次投递。
 
 ### 监控
 

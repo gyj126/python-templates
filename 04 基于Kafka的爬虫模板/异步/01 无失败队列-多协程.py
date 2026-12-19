@@ -2,8 +2,7 @@ import asyncio
 import json
 import os
 
-from confluent_kafka import KafkaException
-from confluent_kafka.aio import AIOConsumer as Consumer
+from aiokafka import AIOKafkaConsumer as Consumer
 from dotenv import load_dotenv
 from loguru import logger
 
@@ -15,42 +14,49 @@ class Spider:
     group_id = "example_group_id"
 
     async def process(self, data: dict):
-        # 在这里写爬虫逻辑
+        # 在这里写异步爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    async def handle_message(self, msg):
-        if msg.error():
-            raise KafkaException(msg.error())
-        try:
-            await self.process(json.loads(msg.value()))
-        except Exception:
-            logger.exception("任务失败")
+    async def execute_task(self, inbox):
+        while True:
+            msg = await inbox.get()
+            data = json.loads(msg.value)
+            try:
+                await self.process(data)
+            except Exception:
+                logger.exception("任务失败")
+            inbox.task_done()
 
-    async def run(self, thread_count: int):
+    async def run(self, coroutine_count: int):
+        if coroutine_count < 1:
+            raise ValueError("协程数量必须大于 0")
         servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
-        self.consumer = Consumer(
-            {
-                "bootstrap.servers": servers,
-                "group.id": self.group_id,
-                "auto.offset.reset": "earliest",
-                "enable.auto.commit": False,
-            }
+        consumer = Consumer(
+            self.task_topic,
+            bootstrap_servers=servers,
+            group_id=self.group_id,
+            auto_offset_reset="earliest",
+            enable_auto_commit=False,
         )
+        inbox = asyncio.Queue()
+        async with consumer, asyncio.TaskGroup() as group:
+            for _ in range(coroutine_count):
+                group.create_task(self.execute_task(inbox))
 
-        try:
-            await self.consumer.subscribe([self.task_topic])
             while True:
-                batch = await self.consumer.consume(thread_count, timeout=1)
-                async with asyncio.TaskGroup() as group:
-                    for msg in batch:
-                        group.create_task(self.handle_message(msg))
-                # 整批完成后按消费顺序提交
-                for msg in batch:
-                    await self.consumer.commit(message=msg, asynchronous=False)
-        finally:
-            await self.consumer.close()
+                batch = await consumer.getmany(
+                    timeout_ms=1000, max_records=coroutine_count
+                )
+                if not batch:
+                    continue
+                for messages in batch.values():
+                    for msg in messages:
+                        await inbox.put(msg)
+                # 整批完成再提交，避免跳过同一分区中较慢的任务。
+                await inbox.join()
+                await consumer.commit()
 
 
 if __name__ == "__main__":
     spider = Spider()
-    asyncio.run(spider.run(thread_count=2))
+    asyncio.run(spider.run(coroutine_count=2))

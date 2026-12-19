@@ -93,11 +93,10 @@ def test_spider_settings(path):
     if path.parent.name in ("同步", "异步"):
         assert cls.group_id == "example_group_id"
     params = inspect.signature(cls.run).parameters
-    if (
-        "多线程" in path.name
-        or "多协程" in path.name
-        or path.parent.name in ("线程", "协程")
-    ):
+    if inspect.iscoroutinefunction(cls.run):
+        assert "thread_count" not in params
+        assert params["coroutine_count"].default is inspect.Parameter.empty
+    elif "多线程" in path.name or path.parent.name == "线程":
         assert params["thread_count"].default is inspect.Parameter.empty
     else:
         assert list(params) == ["self"]

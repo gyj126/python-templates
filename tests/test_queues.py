@@ -21,10 +21,10 @@ def uid():
 
 
 @pytest.mark.parametrize(
-    "path, thread_count",
+    "path, concurrency",
     [(p, 1) for p in paths(4)] + [(p, 2) for p in paths(4) if p.parent.name == "异步"],
 )
-def test_kafka(path, thread_count, monkeypatch):
+def test_kafka(path, concurrency, monkeypatch):
     module = load(path)
     topic, failed, group = uid(), uid(), uid()
     module.Spider.task_topic = topic
@@ -48,29 +48,39 @@ def test_kafka(path, thread_count, monkeypatch):
             raise ValueError("页面解析失败")
         if data["id"] == 4:
             raise TimeoutError("请求超时")
-        time.sleep(0.05)
 
     class Done(BaseException):
         pass
 
     async def run(n):
         class TestConsumer(real_consumer):
-            async def commit(self, **kwargs):
-                nonlocal n
-                await super().commit(**kwargs)
-                n -= 1
-                if not n:
+            async def commit(self):
+                await super().commit()
+                if len(seen) == expected_count:
                     raise Done
 
-        monkeypatch.setattr(module, "Consumer", TestConsumer)
+        started = set()
         spider = module.Spider()
+        original = spider.execute_task
+
+        async def track(inbox):
+            started.add(asyncio.current_task())
+            await original(inbox)
+
+        expected_count = len(seen) + n
+        monkeypatch.setattr(module, "Consumer", TestConsumer)
+        spider.execute_task = track
 
         async def async_process(data):
-            await asyncio.to_thread(process, data)
+            await asyncio.sleep(0.05)
+            process(data)
 
         spider.process = async_process
-        with pytest.raises(Done):
-            await spider.run(thread_count=thread_count)
+        try:
+            await spider.run(coroutine_count=concurrency)
+        except* Done:
+            pass
+        assert len(started) == concurrency
 
     real_consumer = module.Consumer
     interrupted = []
@@ -98,7 +108,7 @@ def test_kafka(path, thread_count, monkeypatch):
             monkeypatch.setattr(module, "Consumer", TestConsumer)
             spider = module.Spider()
             spider.process = process
-            spider.run(thread_count=thread_count)
+            spider.run(thread_count=concurrency)
             assert n == 0
 
     consume(3)
@@ -147,7 +157,7 @@ async def task(data):
 try:
     if asyncio.iscoroutinefunction(spider.run):
         spider.process=task
-        asyncio.run(spider.run(thread_count=2))
+        asyncio.run(spider.run(coroutine_count=2))
     else:
         spider.process=process
         if hasattr(spider,"execute_task"):
@@ -182,10 +192,15 @@ except KeyboardInterrupt:
     try:
         for _ in range(80):
             info = ch.queue_declare(queue, passive=True).method
-            if info.consumer_count and not info.message_count:
+            if (
+                info.consumer_count == (2 if path.parent.name == "协程" else 1)
+                and not info.message_count
+            ):
                 break
             assert proc.poll() is None
             time.sleep(0.1)
+        else:
+            pytest.fail("消费者数量或队列状态不符合预期")
         time.sleep(0.5)
         proc.send_signal(signal.SIGINT)
         output, _ = proc.communicate(timeout=8)
