@@ -22,7 +22,7 @@ class BaseSpider:
     group_id: ClassVar[str]
     failed_topic: ClassVar[str]
 
-    async def process(self, data: dict):
+    async def process(self, task: dict):
         raise NotImplementedError
 
     async def execute_task(self):
@@ -46,19 +46,19 @@ class BaseSpider:
                     while True:
                         # getone 等待一条消息，处理并提交后才取下一条。
                         msg = await consumer.getone()
-                        data = json.loads(msg.value)
+                        task = json.loads(msg.value)
                         try:
                             # 这里只处理业务异常。调试时可在 process 中抛出 ValueError，观察下方的失败路径。
-                            await self.process(data)
+                            await self.process(task)
                         except Exception as exc:
                             # 保留当前任务的字段，补上这一次的失败原因。相同字段在重试时会被覆盖。
                             logger.exception("任务失败")
-                            data["error_message"] = str(exc)
+                            task["error_message"] = str(exc)
                             # 等待 Kafka 确认失败消息后才标记任务完成。此接口接收字节，因此先把 JSON 编码成 UTF-8。
                             await producer.send_and_wait(
                                 self.failed_topic,
                                 key=msg.key,
-                                value=json.dumps(data, ensure_ascii=False).encode(),
+                                value=json.dumps(task, ensure_ascii=False).encode(),
                             )
                         # 只提交当前分区的下一条位置。提交前中断时，这条消息可能会再次投递。
                         partition = TopicPartition(msg.topic, msg.partition)
@@ -82,11 +82,11 @@ class Spider(BaseSpider):
     group_id = "example_group_id"
     failed_topic = "example_failed"
 
-    async def process(self, data: dict):
+    async def process(self, task: dict):
         # 在这里写异步爬虫逻辑
-        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 data["url"] 取网址。
+        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 task["url"] 取网址。
         # 业务失败时抛出异常，让外层处理。写数据库时可用任务 ID 去重，避免重复写入。
-        logger.info("处理任务 {}", data)
+        logger.info("处理任务 {}", task)
 
 
 if __name__ == "__main__":

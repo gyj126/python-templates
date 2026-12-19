@@ -20,10 +20,10 @@ class Spider:
     failed = "example_dlx.dead"
     exchange = "example_dlx.dlx"
 
-    def process(self, data: dict):
+    def process(self, task: dict):
         # 在这里写爬虫逻辑
-        # 收到的是解析后的字典，例如 data["url"]。需要标记失败时抛出异常，避免被当成成功确认。
-        logger.info("处理任务 {}", data)
+        # 收到的是解析后的字典，例如 task["url"]。需要标记失败时抛出异常，避免被当成成功确认。
+        logger.info("处理任务 {}", task)
 
     # Pika 收到消息后调用此函数。body 是正文，method.delivery_tag 标识本通道上的这次投递。
     def handle_message(self, ch, method, properties, body):

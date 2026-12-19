@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 # 把这个值改成消费者的 task_topic，确保双方使用同一个 Kafka 集群。
 topic = "example_task"
-# 每次运行推送一条任务，字段与爬虫 process(data) 的输入保持一致。
+# 每次运行推送一条任务，字段与爬虫 process(task) 的输入保持一致。
 task = {"url": "https://example.com"}
 
 

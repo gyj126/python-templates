@@ -21,7 +21,7 @@ class BaseSpider:
     task_topic: ClassVar[str]
     group_id: ClassVar[str]
 
-    async def process(self, data: dict):
+    async def process(self, task: dict):
         raise NotImplementedError
 
     async def execute_task(self):
@@ -48,10 +48,10 @@ class BaseSpider:
                             continue
                         if msg.error():
                             raise KafkaException(msg.error())
-                        data = json.loads(msg.value())
+                        task = json.loads(msg.value())
                         try:
                             # 这里只处理业务异常。调试时可在 process 中抛出 ValueError，观察下方的失败路径。
-                            await self.process(data)
+                            await self.process(task)
                         except Exception:
                             # 记录异常和调用栈。此分支随后仍会推进消费进度，失败任务不会自动重试。
                             logger.exception("任务失败")
@@ -75,11 +75,11 @@ class Spider(BaseSpider):
     # 同组消费者分摊分区，也共用消费进度。更换组名会使用另一套进度。
     group_id = "example_group_id"
 
-    async def process(self, data: dict):
+    async def process(self, task: dict):
         # 在这里写异步爬虫逻辑
-        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 data["url"] 取网址。
+        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 task["url"] 取网址。
         # 业务失败时抛出异常，让外层处理。写数据库时可用任务 ID 去重，避免重复写入。
-        logger.info("处理任务 {}", data)
+        logger.info("处理任务 {}", task)
 
 
 if __name__ == "__main__":

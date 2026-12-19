@@ -28,7 +28,7 @@ class BaseSpider:
     group_id: ClassVar[str]
     failed_topic: ClassVar[str]
 
-    def process(self, data: dict):
+    def process(self, task: dict):
         raise NotImplementedError
 
     # 线程池给每个工作线程分配一个长期任务。外层循环负责重连，内层循环逐条取消息。
@@ -57,18 +57,18 @@ class BaseSpider:
                         if msg.error():
                             raise KafkaException(msg.error())
                         # 约定消息正文是 JSON 对象。解析在业务 try 之前，格式错误会传给外层。
-                        data = json.loads(msg.value())
+                        task = json.loads(msg.value())
                         try:
-                            self.process(data)
+                            self.process(task)
                         except Exception as exc:
                             # 保留当前任务的字段，补上这一次的失败原因。相同字段在重试时会被覆盖。
                             logger.exception("任务失败")
-                            data["error_message"] = str(exc)
+                            task["error_message"] = str(exc)
                             # produce 先把消息放入本地发送队列。保留 key，便于关联同一任务的记录。
                             producer.produce(
                                 self.failed_topic,
                                 key=msg.key(),
-                                value=json.dumps(data, ensure_ascii=False),
+                                value=json.dumps(task, ensure_ascii=False),
                                 on_delivery=on_delivery,
                             )
                             # flush 等待投递结束并触发回调。若回调抛出异常，就不会执行下面的 commit。
@@ -96,11 +96,11 @@ class Spider(BaseSpider):
     group_id = "example_group_id"
     failed_topic = "example_failed"
 
-    def process(self, data: dict):
+    def process(self, task: dict):
         # 在这里写爬虫逻辑
-        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 data["url"] 取网址。
+        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 task["url"] 取网址。
         # 业务失败时抛出异常，让外层处理。写数据库时可用任务 ID 去重，避免重复写入。
-        logger.info("处理任务 {}", data)
+        logger.info("处理任务 {}", task)
 
 
 if __name__ == "__main__":

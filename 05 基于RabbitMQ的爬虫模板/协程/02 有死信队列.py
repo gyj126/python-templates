@@ -20,10 +20,10 @@ class Spider:
     failed = "example_dlx.dead"
     exchange = "example_dlx.dlx"
 
-    async def process(self, data: dict):
+    async def process(self, task: dict):
         # 在这里写爬虫逻辑
-        # 收到的是解析后的字典，例如 data["url"]。需要标记失败时抛出异常，避免被当成成功确认。
-        logger.info("处理任务 {}", data)
+        # 收到的是解析后的字典，例如 task["url"]。需要标记失败时抛出异常，避免被当成成功确认。
+        logger.info("处理任务 {}", task)
 
     async def execute_task(self, queue):
         # 每个协程单独订阅同一个队列。异步迭代在没消息时让出执行权，等待下一次投递。

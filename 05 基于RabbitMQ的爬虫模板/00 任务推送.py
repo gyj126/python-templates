@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 # 默认对应无死信版。测试死信版时改成 example_dlx，并先启动对应消费者。
 queue = "example_plain"
-# 每次运行推送一条任务，字段与爬虫 process(data) 的输入保持一致。
+# 每次运行推送一条任务，字段与爬虫 process(task) 的输入保持一致。
 task = {"url": "https://example.com"}
 
 

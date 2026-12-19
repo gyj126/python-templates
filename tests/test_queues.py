@@ -45,11 +45,11 @@ def test_kafka(path, concurrency, monkeypatch):
     assert producer.flush(10) == 0
     seen = []
 
-    def process(data):
-        seen.append(data["id"])
-        if data["id"] == 2:
+    def process(task):
+        seen.append(task["id"])
+        if task["id"] == 2:
             raise ValueError("页面解析失败")
-        if data["id"] == 4:
+        if task["id"] == 4:
             raise TimeoutError("请求超时")
 
     # 用测试专用信号结束常驻循环。继承 BaseException 可以绕过业务代码的 except Exception。
@@ -79,9 +79,9 @@ def test_kafka(path, concurrency, monkeypatch):
         expected_count = len(seen) + n + int(simulate_disconnect)
         monkeypatch.setattr(module, "Consumer", TestConsumer)
 
-        async def async_process(data):
+        async def async_process(task):
             await asyncio.sleep(0.05)
-            process(data)
+            process(task)
 
         spider.process = async_process
         try:
@@ -165,15 +165,15 @@ spider=module.Spider()
 spider.queue=sys.argv[2]
 spider.failed=spider.queue+".dead"
 spider.exchange=spider.queue+".dlx"
-def process(data):
-    print(data["id"],flush=True)
-    if data["id"]==2:
+def process(task):
+    print(task["id"],flush=True)
+    if task["id"]==2:
         raise ValueError("demo")
-async def task(data):
-    process(data)
+async def async_process(task):
+    process(task)
 try:
     if asyncio.iscoroutinefunction(spider.run):
-        spider.process=task
+        spider.process=async_process
         asyncio.run(spider.run(coroutine_count=2))
     else:
         spider.process=process
@@ -310,9 +310,9 @@ m.Consumer=lambda conf:real({**conf,"session.timeout.ms":6500,"heartbeat.interva
 m.Spider.task_topic=sys.argv[2]
 m.Spider.group_id=sys.argv[3]
 spider=m.Spider()
-def process(self,data):
-    Path(sys.argv[4],str(data)).write_text(str(threading.get_ident()))
-    if data==1:
+def process(self,task):
+    Path(sys.argv[4],str(task)).write_text(str(threading.get_ident()))
+    if task==1:
         sys.stdin.readline()
 m.Spider.process=process
 spider.run(thread_count=2)
@@ -339,8 +339,8 @@ spider.run(thread_count=2)
         producer.produce(topic, "0", partition=0)
         if prior:
             producer.produce(topic, "10", partition=1)
-        for data in ["1", "2"]:
-            producer.produce(topic, data, partition=1)
+        for task in ["1", "2"]:
+            producer.produce(topic, task, partition=1)
         assert producer.flush(5) == 0
         until(lambda: offsets()[0] == 1 and (tmp_path / "1").exists())
         assert (tmp_path / "0").read_text() != (tmp_path / "1").read_text()
