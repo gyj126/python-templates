@@ -12,7 +12,9 @@ load_dotenv()
 
 class Spider:
     queue = "example_plain"
-    workers = 4
+
+    def __init__(self, workers=4):
+        self.workers = workers
 
     def process(self, data: dict):
         # 在这里写爬虫逻辑
@@ -45,4 +47,5 @@ class Spider:
 
 
 if __name__ == "__main__":
-    Spider().run()
+    spider = Spider()
+    spider.run()

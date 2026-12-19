@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 import uuid
-from unittest.mock import Mock
 
 import pika
 import pytest
@@ -27,7 +26,6 @@ def test_kafka(path, monkeypatch):
     topic, failed, group = uid(), uid(), uid()
     module.Spider.task_topic = topic
     module.Spider.failed_topic = failed
-    module.Spider.group_id = group
     config = {"bootstrap.servers": "127.0.0.1:19092"}
     admin = AdminClient(config)
     for future in admin.create_topics(
@@ -50,25 +48,25 @@ def test_kafka(path, monkeypatch):
         pass
 
     async def run(n):
-        spider = module.Spider()
+        class TestConsumer(real_consumer):
+            async def commit(self, **kwargs):
+                nonlocal n
+                await super().commit(**kwargs)
+                n -= 1
+                if not n:
+                    raise Done
+
+        monkeypatch.setattr(module, "Consumer", TestConsumer)
+        spider = module.Spider(group_id=group)
 
         async def async_process(data):
             await asyncio.to_thread(process, data)
 
         spider.process = async_process
-        client = spider.consumer
-        spider.consumer = Mock(wraps=client)
-
-        async def commit(**kwargs):
-            nonlocal n
-            await client.commit(**kwargs)
-            n -= 1
-            if not n:
-                raise Done
-
-        spider.consumer.commit = commit
         with pytest.raises(Done):
             await spider.run()
+
+    real_consumer = module.Consumer
 
     def consume(n):
         if path.parent.name == "异步":
@@ -86,10 +84,13 @@ def test_kafka(path, monkeypatch):
                         raise Done
 
             monkeypatch.setattr(module, "Consumer", TestConsumer)
-            spider = module.Spider()
+            spider = module.Spider(group_id=group)
             spider.process = process
             with pytest.raises(Done):
-                spider.run()
+                if "多线程" in path.name:
+                    spider.consume()
+                else:
+                    spider.run()
 
     consume(3)
     c = Consumer({**config, "group.id": group, "enable.auto.commit": False})
@@ -255,14 +256,13 @@ spec.loader.exec_module(m)
 real=m.Consumer
 m.Consumer=lambda conf:real({**conf,"session.timeout.ms":6500,"heartbeat.interval.ms":1500})
 m.Spider.task_topic=sys.argv[2]
-m.Spider.group_id=sys.argv[3]
-m.Spider.workers=2
+spider=m.Spider(group_id=sys.argv[3],workers=2)
 def process(self,data):
     Path(sys.argv[4],str(data)).write_text(str(threading.get_ident()))
     if data==1:
         sys.stdin.readline()
 m.Spider.process=process
-m.main()
+spider.run()
 """
     proc = subprocess.Popen(
         [sys.executable, "-c", code, str(path), topic, group, str(tmp_path)],

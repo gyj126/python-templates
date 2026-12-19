@@ -37,11 +37,11 @@ def test_failed_publish_keeps_offset(monkeypatch):
 def test_kafka_worker_logs_missing_config(path, monkeypatch):
     module = load(path)
     monkeypatch.delenv("KAFKA_BOOTSTRAP_SERVERS")
-    module.Spider.workers = 1
+    spider = module.Spider(workers=1)
     logs = []
     sink = module.logger.add(logs.append, diagnose=False)
     try:
-        module.main()
+        spider.run()
     finally:
         module.logger.remove(sink)
     assert "KeyError: 'KAFKA_BOOTSTRAP_SERVERS'" in "".join(logs)
@@ -71,3 +71,27 @@ def test_influx_failure_preserves_task_result_and_error(monkeypatch, capsys):
     with pytest.raises(ValueError, match="task failed"):
         module.run_task(Mock(side_effect=ValueError("task failed")))
     assert "offline" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", paths(4) + paths(5))
+def test_spider_settings(path, monkeypatch):
+    module = load(path)
+    cls = module.Spider
+    if path.parent.name in ("同步", "异步"):
+        monkeypatch.setattr(module, "Consumer", Mock())
+        monkeypatch.setattr(module, "Producer", Mock(), raising=False)
+        first = cls(group_id="first")
+        second = cls(group_id="second")
+        assert first.task_topic == second.task_topic == cls.task_topic
+        assert (first.group_id, second.group_id) == ("first", "second")
+        assert "group_id" not in vars(cls)
+    else:
+        assert cls().queue == cls.queue
+    if (
+        "多线程" in path.name
+        or "多协程" in path.name
+        or path.parent.name in ("线程", "协程")
+    ):
+        assert "workers" not in vars(cls)
+        assert cls(workers=2).workers == 2
+        assert cls().workers == 4

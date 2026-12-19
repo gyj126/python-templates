@@ -10,9 +10,9 @@ load_dotenv()
 
 class Spider:
     task_topic = "example_task"
-    group_id = "example_group_id"
 
-    def __init__(self):
+    def __init__(self, group_id="example_group_id"):
+        self.group_id = group_id
         servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
         self.consumer = Consumer(
             {
@@ -48,4 +48,5 @@ class Spider:
 
 
 if __name__ == "__main__":
-    Spider().run()
+    spider = Spider()
+    spider.run()

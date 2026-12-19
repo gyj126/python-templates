@@ -39,4 +39,5 @@ class Spider:
 
 
 if __name__ == "__main__":
-    Spider().run()
+    spider = Spider()
+    spider.run()

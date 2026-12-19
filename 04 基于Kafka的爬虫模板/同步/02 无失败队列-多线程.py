@@ -11,8 +11,10 @@ load_dotenv()
 
 class Spider:
     task_topic = "example_task"
-    group_id = "example_group_id"
-    workers = 4
+
+    def __init__(self, group_id="example_group_id", workers=4):
+        self.group_id = group_id
+        self.workers = workers
 
     def process(self, data: dict):
         # 在这里写爬虫逻辑
@@ -27,7 +29,7 @@ class Spider:
             logger.exception("任务失败")
 
     @logger.catch(reraise=True)
-    def run(self):
+    def consume(self):
         servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
         consumer = Consumer(
             {
@@ -44,12 +46,12 @@ class Spider:
                 self.handle_message(msg)
                 consumer.commit(message=msg, asynchronous=False)
 
-
-def main():
-    with ThreadPoolExecutor(max_workers=Spider.workers) as pool:
-        for _ in range(Spider.workers):
-            pool.submit(Spider().run)
+    def run(self):
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            for _ in range(self.workers):
+                pool.submit(self.consume)
 
 
 if __name__ == "__main__":
-    main()
+    spider = Spider()
+    spider.run()

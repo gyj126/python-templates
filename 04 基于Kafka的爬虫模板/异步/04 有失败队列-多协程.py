@@ -13,21 +13,11 @@ load_dotenv()
 
 class Spider:
     task_topic = "example_task"
-    group_id = "example_group_id"
     failed_topic = "example_failed"
-    workers = 4
 
-    def __init__(self):
-        servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
-        self.consumer = Consumer(
-            {
-                "bootstrap.servers": servers,
-                "group.id": self.group_id,
-                "auto.offset.reset": "earliest",
-                "enable.auto.commit": False,
-            }
-        )
-        self.producer = Producer({"bootstrap.servers": servers})
+    def __init__(self, group_id="example_group_id", workers=4):
+        self.group_id = group_id
+        self.workers = workers
 
     async def process(self, data: dict):
         # 在这里写爬虫逻辑
@@ -47,6 +37,17 @@ class Spider:
             await receipt
 
     async def run(self):
+        servers = os.environ["KAFKA_BOOTSTRAP_SERVERS"]
+        self.consumer = Consumer(
+            {
+                "bootstrap.servers": servers,
+                "group.id": self.group_id,
+                "auto.offset.reset": "earliest",
+                "enable.auto.commit": False,
+            }
+        )
+        self.producer = Producer({"bootstrap.servers": servers})
+
         try:
             await self.consumer.subscribe([self.task_topic])
             while True:
@@ -62,9 +63,6 @@ class Spider:
             await self.producer.close()
 
 
-async def main():
-    await Spider().run()
-
-
 if __name__ == "__main__":
-    asyncio.run(main())
+    spider = Spider()
+    asyncio.run(spider.run())
