@@ -34,7 +34,7 @@ def test_kafka(path, monkeypatch):
     ).values():
         future.result(10)
     producer = Producer(config)
-    for value in [b'{"id":1}', b'{"id":2}', b"bad"]:
+    for value in [b'{"id":1}', b'{"id":2}', b'{"id":4,"error_message":"old"}']:
         producer.produce(topic, value, key=b"key")
     assert producer.flush(10) == 0
     seen = []
@@ -42,7 +42,9 @@ def test_kafka(path, monkeypatch):
     def process(data):
         seen.append(data["id"])
         if data["id"] == 2:
-            raise ValueError("demo")
+            raise ValueError("页面解析失败")
+        if data["id"] == 4:
+            raise TimeoutError("请求超时")
         time.sleep(0.05)
 
     class Done(BaseException):
@@ -116,11 +118,13 @@ def test_kafka(path, monkeypatch):
             c.assign([TopicPartition(failed, 0, 0)])
             messages = c.consume(2, timeout=5)
             assert len(messages) == 2 and all(m.key() == b"key" for m in messages)
-            assert {m.value() for m in messages} == {b"bad", b'{"id":2}'}
+            failures = [json.loads(m.value()) for m in messages]
+            assert {"id": 2, "error_message": "页面解析失败"} in failures
+            assert {"id": 4, "error_message": "请求超时"} in failures
         producer.produce(topic, b'{"id":3}')
         assert producer.flush(5) == 0
         consume(1)
-        assert sorted(seen) == [1, 2, 3]
+        assert sorted(seen) == [1, 2, 3, 4]
     finally:
         c.close()
 

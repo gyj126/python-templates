@@ -38,16 +38,17 @@ class Spider:
                             continue
                         if msg.error():
                             raise KafkaException(msg.error())
+                        data = json.loads(msg.value())
                         try:
-                            self.process(json.loads(msg.value()))
-                        except Exception:
+                            self.process(data)
+                        except Exception as exc:
                             logger.exception("任务失败")
-                            # 原样转发，等待投递成功后再提交消费位点
+                            data["error_message"] = str(exc)
                             errors = []
                             producer.produce(
                                 self.failed_topic,
                                 key=msg.key(),
-                                value=msg.value(),
+                                value=json.dumps(data, ensure_ascii=False).encode(),
                                 on_delivery=lambda err, _: errors.append(err),
                             )
                             producer.flush()

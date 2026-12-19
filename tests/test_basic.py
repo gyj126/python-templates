@@ -24,12 +24,14 @@ def test_failed_publish_keeps_offset(monkeypatch):
     monkeypatch.setattr(module, "Consumer", lambda _: consumer)
     monkeypatch.setattr(module, "Producer", lambda _: producer)
     msg = Mock()
-    msg.value.return_value = b"bad"
+    msg.value.return_value = b'{"id":2}'
     msg.error.return_value = None
     consumer.poll.return_value = msg
     producer.flush.side_effect = RuntimeError("未确认")
+    spider = module.Spider()
+    spider.process = Mock(side_effect=ValueError("页面解析失败"))
     with pytest.raises(RuntimeError, match="未确认"):
-        module.Spider().run()
+        spider.run()
     consumer.commit.assert_not_called()
     consumer.close.assert_called_once()
 
