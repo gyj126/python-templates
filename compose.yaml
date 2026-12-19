@@ -1,27 +1,35 @@
 name: python-templates-test
+# 本地集成测试专用。端口只绑定到本机，脚本通过 127.0.0.1 连接。
 services:
   kafka:
     image: apache/kafka:3.9.0
     ports: ["127.0.0.1:19092:19092"]
     environment:
       KAFKA_NODE_ID: 1
+      # 单节点同时接收消息和管理集群，方便本地测试。
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: PLAINTEXT://:19092,CONTROLLER://:9093
+      # 客户端获取元数据后会连接这个地址，因此要使用宿主机能访问的端口。
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:19092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      # 消费位点也要存到内部主题。只有一个节点时只能设置一个副本。
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
   rabbit:
     image: rabbitmq:4-management
+    # 宿主机的 15673 映射到容器内的 AMQP 端口 5672。
     ports: ["127.0.0.1:15673:5672"]
   influx:
     image: influxdb:3.12.4-core
+    # 测试数据保存在内存，服务重启后清空。
     command: ["influxdb3", "serve", "--node-id=test", "--object-store=memory"]
     ports: ["127.0.0.1:18181:8181"]
   prometheus:
     image: prom/prometheus:v3.17.0
     ports: ["127.0.0.1:19090:9090"]
+    # 让容器内的 Prometheus 能通过主机名访问宿主机上运行的 Python 脚本。
     extra_hosts: ["host.docker.internal:host-gateway"]
+    # 末尾的 ro 表示只读挂载。
     volumes:
       - ./tests/prometheus.yml:/etc/prometheus/prometheus.yml:ro

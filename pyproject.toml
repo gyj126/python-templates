@@ -7,6 +7,7 @@ authors = [
     { name = "gyj", email = "yunjiangao0@gmail.com" }
 ]
 requires-python = ">=3.14"
+# 运行模板需要的库。单独复制脚本时可根据其 import 只安装用到的库。
 dependencies = [
     "aio-pika>=10.2.7",
     "aiokafka>=0.15.0",
@@ -19,6 +20,7 @@ dependencies = [
     "python-dotenv>=1.2.4",
 ]
 
+# 开发依赖用于测试和代码检查。
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -27,6 +29,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# 单个测试的超时上限，单位为秒，避免常驻消费者无限等待。
 timeout = 45
 markers = ["docker: 需要专用 Compose 服务", "desktop: 需要 Chrome 和桌面环境"]
 

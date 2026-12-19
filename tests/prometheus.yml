@@ -1,7 +1,9 @@
 global:
+  # 每秒抓取一次，单次请求最多等待 900 毫秒。
   scrape_interval: 1s
   scrape_timeout: 900ms
 scrape_configs:
   - job_name: templates
     static_configs:
+      # 从容器访问宿主机的指标服务，默认抓取路径为 /metrics。
       - targets: ["host.docker.internal:18080"]

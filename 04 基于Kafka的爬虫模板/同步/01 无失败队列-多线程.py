@@ -1,3 +1,7 @@
+# Kafka 同步线程消费示例。先启动 Kafka，再用 examples/send_kafka.py 发送一条任务。
+# 业务失败只记录日志，随后提交位点。要保留失败任务，请选同目录的 02 版。
+# 从文件底部的 spider.run() 开始阅读。接入自己的业务时先改 process()。
+
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -7,17 +11,23 @@ from confluent_kafka import Consumer, KafkaException
 from dotenv import load_dotenv
 from loguru import logger
 
+# 在 .env 填写 KAFKA_BOOTSTRAP_SERVERS，例如 127.0.0.1:19092。
 load_dotenv()
 
 
 class Spider:
+    # Topic 是消息的目的地。这里的名字要与生产脚本里的 topic 一致。
     task_topic = "example_task"
+    # 同组消费者分摊分区，也共用消费进度。更换组名会使用另一套进度。
     group_id = "example_group_id"
 
     def process(self, data: dict):
         # 在这里写爬虫逻辑
+        # 例如生产脚本发送 {"url": "https://example.com"}，这里用 data["url"] 取网址。
+        # 业务失败时抛出异常，让外层处理。写数据库时可用任务 ID 去重，避免重复写入。
         logger.info("处理任务 {}", data)
 
+    # 线程池给每个工作线程分配一个长期任务。外层循环负责重连，内层循环逐条取消息。
     def execute_task(self):
         while True:
             try:
@@ -25,32 +35,44 @@ class Spider:
                 config = {
                     "bootstrap.servers": servers,
                     "group.id": self.group_id,
+                    # 没有有效的已提交位点时从最早可用消息开始，有进度时继续上次的位置。
                     "auto.offset.reset": "earliest",
+                    # 关闭自动提交，防止业务还没完成就把进度记到 Kafka。
                     "enable.auto.commit": False,
                 }
+                # Consumer 在当前线程里创建。离开 with 时自动关闭，重试时再创建新实例。
                 with Consumer(config) as consumer:
                     consumer.subscribe([self.task_topic])
                     while True:
+                        # 最多等 1 秒。返回 None 表示这次没拿到消息，继续轮询即可。
                         msg = consumer.poll(1)
                         if msg is None:
                             continue
+                        # 先检查 Kafka 返回的错误，避免把错误事件当成正常任务。
                         if msg.error():
                             raise KafkaException(msg.error())
                         try:
                             self.process(json.loads(msg.value()))
                         except Exception:
+                            # 记录异常和调用栈。此分支随后仍会推进消费进度，失败任务不会自动重试。
                             logger.exception("任务失败")
+                        # 提交的是该分区下一条消息的位置。例如处理完偏移量 10，记录的位点是 11。
+                        # 业务已完成但提交前进程退出时，重启后可能再次收到这条消息。
                         consumer.commit(message=msg, asynchronous=False)
             except Exception:
                 logger.exception("消费者异常，3 秒后重启")
+                # 只暂停当前消费线程，避免持续故障时频繁重连。永久阻塞的网络操作仍需要设置超时。
                 sleep(3)
 
     def run(self, thread_count: int):
+        # 同组内一个分区同时只分给一个消费者。线程数超过分区数时，会有线程空闲。
         with ThreadPoolExecutor(max_workers=thread_count) as pool:
             for _ in range(thread_count):
+                # 传入方法本身，由线程池调用。这里写成 self.execute_task() 会在主线程立即执行。
                 pool.submit(self.execute_task)
 
 
 if __name__ == "__main__":
     spider = Spider()
+    # 传 1 就是单线程。运行中的长期任务会让线程池等待，手动中断可能需要再次按 Ctrl+C。
     spider.run(thread_count=2)
