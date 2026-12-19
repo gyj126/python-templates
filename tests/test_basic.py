@@ -1,5 +1,5 @@
 import inspect
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from conftest import load, paths
@@ -16,24 +16,36 @@ def test_extension_missing(monkeypatch):
         load(paths(1)[2]).main()
 
 
-def test_failed_publish_keeps_offset(monkeypatch):
-    module = load(
-        next(p for p in paths(4) if p.parent.name == "同步" and p.name.startswith("03"))
-    )
-    consumer, producer = Mock(), Mock()
+@pytest.mark.parametrize(
+    "path", [p for p in paths(4) if p.parent.name == "同步" and "有失败" in p.name]
+)
+def test_failed_publish_keeps_offset(path, monkeypatch):
+    module = load(path)
+    consumer, producer = MagicMock(), Mock()
+    consumer.__enter__.return_value = consumer
     monkeypatch.setattr(module, "Consumer", lambda _: consumer)
     monkeypatch.setattr(module, "Producer", lambda _: producer)
     msg = Mock()
     msg.value.return_value = b'{"id":2}'
     msg.error.return_value = None
     consumer.poll.return_value = msg
-    producer.flush.side_effect = RuntimeError("未确认")
+
+    def fail_delivery():
+        producer.produce.call_args.kwargs["on_delivery"]("未确认", msg)
+
+    producer.flush.side_effect = fail_delivery
     spider = module.Spider()
     spider.process = Mock(side_effect=ValueError("页面解析失败"))
-    with pytest.raises(RuntimeError, match="未确认"):
-        spider.run()
+    if "多线程" in path.name:
+        monkeypatch.setattr(module, "sleep", Mock(side_effect=SystemExit))
+        with pytest.raises(SystemExit):
+            spider.execute_task()
+        assert consumer.__exit__.call_args.args[0] is module.KafkaException
+    else:
+        with pytest.raises(module.KafkaException, match="未确认"):
+            spider.run()
+        consumer.close.assert_called_once()
     consumer.commit.assert_not_called()
-    consumer.close.assert_called_once()
 
 
 @pytest.mark.parametrize("path", [p for p in paths(4) if "多线程" in p.name])

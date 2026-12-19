@@ -10,6 +10,11 @@ from loguru import logger
 load_dotenv()
 
 
+def on_delivery(err, msg):
+    if err:
+        raise KafkaException(err)
+
+
 class Spider:
     task_topic = "example_task"
     group_id = "example_group_id"
@@ -44,16 +49,13 @@ class Spider:
                         except Exception as exc:
                             logger.exception("任务失败")
                             data["error_message"] = str(exc)
-                            errors = []
                             producer.produce(
                                 self.failed_topic,
                                 key=msg.key(),
-                                value=json.dumps(data, ensure_ascii=False).encode(),
-                                on_delivery=lambda err, _: errors.append(err),
+                                value=json.dumps(data, ensure_ascii=False),
+                                on_delivery=on_delivery,
                             )
                             producer.flush()
-                            if errors[0]:
-                                raise KafkaException(errors[0])
                         consumer.commit(message=msg, asynchronous=False)
             except Exception:
                 logger.exception("消费者异常，3 秒后重启")
