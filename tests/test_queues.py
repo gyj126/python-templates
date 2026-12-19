@@ -297,7 +297,13 @@ m.main()
         assert before == 1 if prior else before < 0
         time.sleep(0.3)
         assert not (tmp_path / "2").exists()
-        proc.kill()
+        if prior:
+            proc.send_signal(signal.SIGINT)
+            time.sleep(0.5)
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGINT)
+        else:
+            proc.kill()
         proc.wait(5)
         assert offsets()[1] == before
         reader.subscribe([topic])

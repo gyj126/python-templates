@@ -1,6 +1,6 @@
 import json
 import os
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
 
 from confluent_kafka import Consumer, KafkaException, Producer
 from dotenv import load_dotenv
@@ -59,10 +59,14 @@ class Spider:
                 self.consumer.commit(message=msg, asynchronous=False)
 
 
-def main():
-    for _ in range(Spider.workers - 1):
-        Thread(target=lambda: Spider().run(), daemon=True).start()
+def worker():
     Spider().run()
+
+
+def main():
+    with ThreadPoolExecutor(max_workers=Spider.workers) as pool:
+        for _ in range(Spider.workers):
+            pool.submit(worker)
 
 
 if __name__ == "__main__":

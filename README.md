@@ -50,7 +50,7 @@ uv run python examples/send_rabbit.py
 把爬虫逻辑写在 process(data)，输入是 JSON 对象，抛出异常表示失败。默认持续运行，Ctrl+C 退出。直接修改 Spider 类顶部的 task_topic、failed_topic、group_id、queue 和 workers。生产脚本中的 topic 或 queue 也要相应修改。异步模板中使用异步 I/O 或 asyncio.to_thread 包装阻塞调用。
 
 - Kafka 默认消费 example_task。无失败队列时记录错误后提交；有失败队列时等待 example_failed 投递确认，失败时保留原始消息和 key。投递失败会中断消费。处理完成到提交之间宕机会重复消费，业务需幂等。单次处理耗时要小于 max.poll.interval.ms。
-- Kafka 同步多线程版每个线程独立创建 Spider 和 Consumer，同组分摊分区，逐条同步提交。要让 4 个线程都工作，任务 Topic 至少需要 4 个分区。Ctrl+C 直接中断，未提交的任务会在同组重启后重新消费。异步多协程版仍按批次处理，整批完成后按消费顺序提交。
+- Kafka 同步多线程版每个线程独立创建 Spider 和 Consumer，同组分摊分区，逐条同步提交。要让 4 个线程都工作，任务 Topic 至少需要 4 个分区。线程池会等待运行中的任务结束，手动中断可能需要多按一次 Ctrl+C。未提交的任务会在同组重启后重新消费。异步多协程版仍按批次处理，整批完成后按消费顺序提交。
 - RabbitMQ 无死信时默认队列 example_plain，失败后拒绝并丢弃。有死信时默认 example_dlx，失败消息进入 example_dlx.dead。使用死信示例时，把生产脚本里的 queue 改为 example_dlx。切换死信配置时请用不同队列名，避免声明参数冲突。未确认的消息在连接断开后可再次投递。
 
 ### 监控
