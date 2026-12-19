@@ -27,7 +27,7 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    def handle(self, msg):
+    def handle_message(self, msg):
         if msg.error():
             raise KafkaException(msg.error())
         try:
@@ -41,7 +41,7 @@ class Spider:
             while True:
                 msg = self.consumer.poll(1)
                 if msg is not None:
-                    self.handle(msg)
+                    self.handle_message(msg)
                     self.consumer.commit(message=msg, asynchronous=False)
         finally:
             self.consumer.close()

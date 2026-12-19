@@ -74,25 +74,22 @@ def test_kafka(path, monkeypatch):
         if path.parent.name == "异步":
             asyncio.run(run(n))
         else:
+
+            class TestConsumer(Consumer):
+                def commit(self, **kwargs):
+                    nonlocal n
+                    super().commit(**kwargs)
+                    n -= 1
+                    if not n:
+                        if "多线程" in path.name:
+                            self.close()
+                        raise Done
+
+            monkeypatch.setattr(module, "Consumer", TestConsumer)
             spider = module.Spider()
             spider.process = process
-            client = spider.consumer
-            spider.consumer = Mock(wraps=client)
-
-            def commit(**kwargs):
-                nonlocal n
-                client.commit(**kwargs)
-                n -= 1
-                if not n:
-                    raise Done
-
-            spider.consumer.commit = commit
-            try:
-                with pytest.raises(Done):
-                    spider.run()
-            finally:
-                if "多线程" in path.name:
-                    client.close()
+            with pytest.raises(Done):
+                spider.run()
 
     consume(3)
     c = Consumer({**config, "group.id": group, "enable.auto.commit": False})

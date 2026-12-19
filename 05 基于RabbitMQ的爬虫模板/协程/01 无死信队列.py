@@ -17,7 +17,7 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    async def handle(self, msg):
+    async def handle_message(self, msg):
         try:
             await self.process(json.loads(msg.body))
         except Exception:
@@ -31,7 +31,7 @@ class Spider:
             ch = await conn.channel()
             await ch.set_qos(prefetch_count=self.workers)
             queue = await ch.declare_queue(self.queue, durable=True)
-            await queue.consume(self.handle)
+            await queue.consume(self.handle_message)
             await conn.closed()
 
 

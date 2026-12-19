@@ -21,7 +21,7 @@ class Spider:
         logger.info("处理任务 {}", data)
 
     @logger.catch(reraise=True)
-    def handle(self, ch, method, properties, body):
+    def handle_message(self, ch, method, properties, body):
         try:
             self.process(json.loads(body))
         except Exception:
@@ -48,7 +48,7 @@ class Spider:
             ch.basic_qos(prefetch_count=self.workers)
             with ThreadPoolExecutor(self.workers) as pool:
                 ch.basic_consume(
-                    self.queue, lambda *args: pool.submit(self.handle, *args)
+                    self.queue, lambda *args: pool.submit(self.handle_message, *args)
                 )
                 while ch.is_open:
                     time.sleep(1)

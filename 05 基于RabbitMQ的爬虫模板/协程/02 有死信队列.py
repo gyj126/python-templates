@@ -19,7 +19,7 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    async def handle(self, msg):
+    async def handle_message(self, msg):
         try:
             await self.process(json.loads(msg.body))
         except Exception:
@@ -43,7 +43,7 @@ class Spider:
                     "x-dead-letter-routing-key": self.failed,
                 },
             )
-            await queue.consume(self.handle)
+            await queue.consume(self.handle_message)
             await conn.closed()
 
 

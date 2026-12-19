@@ -18,7 +18,7 @@ class Spider:
         # 在这里写爬虫逻辑
         logger.info("处理任务 {}", data)
 
-    def handle(self, ch, method, properties, body):
+    def handle_message(self, ch, method, properties, body):
         try:
             self.process(json.loads(body))
         except Exception:
@@ -43,7 +43,7 @@ class Spider:
                 },
             )
             ch.basic_qos(prefetch_count=1)
-            ch.basic_consume(self.queue, self.handle)
+            ch.basic_consume(self.queue, self.handle_message)
             while ch.is_open:
                 time.sleep(1)
         finally:
