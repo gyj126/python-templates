@@ -41,8 +41,6 @@ class Spider:
                     await msg.ack()
 
     async def run(self, coroutine_count: int):
-        if coroutine_count < 1:
-            raise ValueError("协程数量必须大于 0")
         async with await aio_pika.connect(os.environ["AMQP_URL"]) as conn:
             # 通道用于声明队列和接收投递。连接退出时由外层 async with 负责关闭。
             ch = await conn.channel()

@@ -80,8 +80,6 @@ class Spider:
                 await asyncio.sleep(3)
 
     async def run(self, coroutine_count: int):
-        if coroutine_count < 1:
-            raise ValueError("协程数量必须大于 0")
         # 同组消费者分摊分区。若只有 2 个分区，启动 8 个协程也只有 2 个能分到任务。
         async with asyncio.TaskGroup() as group:
             for _ in range(coroutine_count):
